@@ -1,0 +1,222 @@
+import json
+import time
+from datetime import datetime, timedelta, timezone
+
+from app import totp
+from app.db import SessionLocal
+from app.models import User
+
+
+def reg(client, name, un, email, pw="segredo-bem-longo"):
+    r = client.post("/api/auth/register", json={"name": name, "username": un, "email": email, "password": pw})
+    assert r.status_code == 200, r.text
+    return {"Authorization": "Bearer " + r.json()["token"]}, r.json()["user"]
+
+
+def test_perfil_e_username(client):
+    h, me = reg(client, "Ana Souza", "ana.silva", "ana@x.com")
+    assert me["name"] == "Ana Souza" and me["avatar"] == {"f": 1, "h": 2, "g": 1, "m": 1, "b": 1}
+    assert client.get("/api/auth/username?u=ana.silva").json()["state"] == "taken"
+    sug = client.get("/api/auth/username?u=ana.silva").json()["suggestions"]
+    assert len(sug) == 2 and all(s.startswith("ana.silva") for s in sug)
+    assert client.get("/api/auth/username?u=ab").json()["state"] == "short"
+    assert client.get("/api/auth/username?u=Ana Silva").json()["state"] == "bad"
+    assert client.get("/api/auth/username?u=admin").json()["state"] == "taken"  # reservado
+    assert client.get("/api/auth/username?u=livre_123").json()["state"] == "free"
+    h2, _ = reg(client, "Bruno", "bruno", "b@x.com")
+    assert client.patch("/api/me", json={"username": "ana.silva"}, headers=h2).status_code == 409
+    r = client.patch("/api/me", json={"username": "bruno.s", "name": "Bruno S"}, headers=h2)
+    assert r.status_code == 200 and r.json()["username"] == "bruno.s" and r.json()["name"] == "Bruno S"
+    assert client.get("/api/me/username?u=bruno.s", headers=h2).json()["state"] == "mine"
+    assert client.get("/api/auth/username?u=bruno").json()["state"] == "free"  # o @ antigo ficou livre
+    assert client.put("/api/me/avatar", json={"f": 1, "h": 9, "g": 5, "m": 6, "b": 6}, headers=h2).json()["avatar"]["h"] == 9
+    assert client.put("/api/me/avatar", json={"f": 1, "h": 10, "g": 1, "m": 1, "b": 1}, headers=h2).status_code == 422
+
+
+def test_amigos_pelo_codigo(client):
+    ha, a = reg(client, "Ana", "ana", "a@x.com")
+    hb, b = reg(client, "Bruno", "bruno", "b@x.com")
+    assert client.get(f"/api/friends/lookup?code={a['friend_code']}", headers=ha).json()["state"] == "self"
+    assert client.get("/api/friends/lookup?code=ENG-ZZZZZ", headers=ha).json()["state"] == "bad"
+    r = client.get(f"/api/friends/lookup?code={b['friend_code'].lower()}", headers=ha).json()
+    assert r["state"] == "ok" and r["friend"]["username"] == "bruno" and "email" not in json.dumps(r)
+    assert client.post("/api/friends", json={"code": b["friend_code"]}, headers=ha).status_code == 200
+    assert client.post("/api/friends", json={"code": b["friend_code"]}, headers=ha).status_code == 409
+    assert client.get(f"/api/friends/lookup?code={b['friend_code']}", headers=ha).json()["state"] == "dup"
+    assert [f["username"] for f in client.get("/api/friends", headers=ha).json()] == ["bruno"]
+    assert [f["username"] for f in client.get("/api/friends", headers=hb).json()] == ["ana"]  # nos dois sentidos
+    assert client.post("/api/friends", json={"code": a["friend_code"]}, headers=ha).status_code == 400
+    assert client.delete(f"/api/friends/{b['id']}", headers=ha).status_code == 200
+    assert client.get("/api/friends", headers=hb).json() == []
+
+
+def test_sequencia_de_estudo(client, auth):
+    me = client.get("/api/me", headers=auth).json()
+    assert me["stats"]["streak"] == 0
+    s = client.post("/api/sources/text", json={"title": "D", "text": "Deadlock acontece quando processos esperam uns pelos outros em ciclo. " * 5}, headers=auth).json()
+    client.post(f"/api/sources/{s['id']}/generate", headers=auth)
+    cid = client.get("/api/cards/due", headers=auth).json()[0]["id"]
+    client.post(f"/api/cards/{cid}/review", json={"rating": 2}, headers=auth)
+    st = client.get("/api/me", headers=auth).json()["stats"]
+    assert st["streak"] == 1 and st["reviews"] >= 1 and st["topics"] >= 1
+
+
+def test_trocar_senha_e_sair_dos_outros(client):
+    h1, me = reg(client, "Ana", "ana", "a@x.com")
+    tok2 = client.post("/api/auth/login", json={"login": "ana", "password": "segredo-bem-longo"}).json()["token"]
+    h2 = {"Authorization": "Bearer " + tok2}
+    assert client.get("/api/me", headers=h2).status_code == 200
+    assert client.post("/api/security/password", json={"current": "errada", "new": "uma-senha-nova-1"}, headers=h1).status_code == 403
+    assert client.post("/api/security/password", json={"current": "segredo-bem-longo", "new": "curta"}, headers=h1).status_code == 422
+    assert client.post("/api/security/password", json={"current": "segredo-bem-longo", "new": "segredo-bem-longo"}, headers=h1).status_code == 422
+    assert client.post("/api/security/password", json={"current": "segredo-bem-longo", "new": "uma-senha-nova-1", "sign_out_others": True}, headers=h1).status_code == 200
+    assert client.get("/api/me", headers=h1).status_code == 200  # este aparelho segue
+    assert client.get("/api/me", headers=h2).status_code == 401  # o outro saiu
+    assert client.post("/api/auth/login", json={"login": "ana", "password": "segredo-bem-longo"}).status_code == 401
+    assert client.post("/api/auth/login", json={"login": "ana", "password": "uma-senha-nova-1"}).status_code == 200
+
+
+def test_dispositivos(client):
+    h1, _ = reg(client, "Ana", "ana", "a@x.com")
+    ua = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1"}
+    tok = client.post("/api/auth/login", json={"login": "ana", "password": "segredo-bem-longo"}, headers=ua).json()["token"]
+    h2 = {"Authorization": "Bearer " + tok}
+    d = client.get("/api/security/devices", headers=h1).json()
+    assert len(d) == 2 and sum(x["current"] for x in d) == 1
+    fone = next(x for x in d if x["device"] == "iPhone")
+    assert fone["browser"] == "Safari" and fone["kind"] == "phone" and not fone["current"]
+    atual = next(x for x in d if x["current"])
+    assert client.delete(f"/api/security/devices/{atual['id']}", headers=h1).status_code == 400
+    assert client.delete(f"/api/security/devices/{fone['id']}", headers=h1).status_code == 200
+    assert client.get("/api/me", headers=h2).status_code == 401
+    assert client.delete(f"/api/security/devices/{fone['id']}", headers=h1).status_code == 404
+    tok3 = client.post("/api/auth/login", json={"login": "ana", "password": "segredo-bem-longo"}).json()["token"]
+    assert client.post("/api/security/devices/revoke-others", headers=h1).json()["count"] == 1
+    assert client.get("/api/me", headers={"Authorization": "Bearer " + tok3}).status_code == 401
+    assert client.get("/api/security", headers=h1).json()["devices"] == 1
+    client.post("/api/auth/logout", headers=h1)
+    assert client.get("/api/me", headers=h1).status_code == 401
+
+
+def test_duas_etapas(client):
+    h, _ = reg(client, "Ana", "ana", "a@x.com")
+    pw = "segredo-bem-longo"
+    assert client.post("/api/security/2fa/start", json={"password": "errada"}, headers=h).status_code == 403
+    st = client.post("/api/security/2fa/start", json={"password": pw}, headers=h).json()
+    assert st["uri"].startswith("otpauth://totp/Engram:") and len(st["secret"]) == 16
+    assert client.post("/api/security/2fa/confirm", json={"code": "000000"}, headers=h).status_code == 422
+    codes = client.post("/api/security/2fa/confirm", json={"code": totp._code(st["secret"], int(time.time() // 30))}, headers=h).json()["codes"]
+    assert len(codes) == 8
+    assert client.get("/api/me", headers=h).json()["tfa"] is False  # só liga quando a pessoa confirma que guardou
+    assert client.post("/api/security/2fa/finish", headers=h).json()["tfa"] is True
+    assert client.get("/api/security", headers=h).json()["backup_left"] == 8
+    # agora o login pede o código
+    r = client.post("/api/auth/login", json={"login": "ana", "password": pw}).json()
+    assert r["need_2fa"] is True and "token" not in r
+    assert client.post("/api/auth/login/2fa", json={"ticket": r["ticket"], "code": "000000"}).status_code == 401
+    ok = client.post("/api/auth/login/2fa", json={"ticket": r["ticket"], "code": totp._code(st["secret"], int(time.time() // 30))})
+    assert ok.status_code == 200 and ok.json()["user"]["tfa"] is True
+    # código de reserva vale uma vez
+    t2 = client.post("/api/auth/login", json={"login": "ana", "password": pw}).json()["ticket"]
+    assert client.post("/api/auth/login/2fa", json={"ticket": t2, "code": codes[0]}).status_code == 200
+    t3 = client.post("/api/auth/login", json={"login": "ana", "password": pw}).json()["ticket"]
+    assert client.post("/api/auth/login/2fa", json={"ticket": t3, "code": codes[0]}).status_code == 401
+    assert client.get("/api/security", headers=h).json()["backup_left"] == 7
+    # novos códigos invalidam os antigos
+    novos = client.post("/api/security/2fa/regenerate", headers=h).json()["codes"]
+    t4 = client.post("/api/auth/login", json={"login": "ana", "password": pw}).json()["ticket"]
+    assert client.post("/api/auth/login/2fa", json={"ticket": t4, "code": codes[1]}).status_code == 401
+    assert client.post("/api/auth/login/2fa", json={"ticket": t4, "code": novos[0]}).status_code == 200
+    # desligar pede o código
+    assert client.post("/api/security/2fa/disable", json={"code": "000000"}, headers=h).status_code == 422
+    assert client.post("/api/security/2fa/disable", json={"code": novos[1]}, headers=h).json()["tfa"] is False
+    assert "token" in client.post("/api/auth/login", json={"login": "ana", "password": pw}).json()
+
+
+def test_duas_etapas_nao_concluida_nao_liga(client):
+    h, _ = reg(client, "Ana", "ana", "a@x.com")
+    st = client.post("/api/security/2fa/start", json={"password": "segredo-bem-longo"}, headers=h).json()
+    client.post("/api/security/2fa/confirm", json={"code": totp._code(st["secret"], int(time.time() // 30))}, headers=h)
+    client.post("/api/security/2fa/cancel", headers=h)
+    assert client.post("/api/security/2fa/finish", headers=h).status_code == 409
+    assert "token" in client.post("/api/auth/login", json={"login": "ana", "password": "segredo-bem-longo"}).json()
+
+
+def test_totp_rfc6238():
+    # vetor oficial da RFC 6238 (SHA-1, segredo ASCII "12345678901234567890", T=59 -> 94287082; 6 dígitos = 287082)
+    import base64
+    secret = base64.b32encode(b"12345678901234567890").decode()
+    assert totp.verify(secret, "287082", now=59)
+    assert not totp.verify(secret, "287082", now=59 + 120)
+
+
+def test_excluir_conta_30_dias(client, auth, tmp_path, monkeypatch):
+    from app import mailer
+    monkeypatch.setattr(mailer, "OUTBOX", tmp_path)
+    h, me = reg(client, "Ana", "anaa", "ana@x.com")
+    client.put("/api/settings/ai/gemini/key", json={"key": "x" * 30}, headers=h)  # recusada ou não, não importa aqui
+    from app import app_config
+    with SessionLocal() as db:
+        app_config.save_key(db, me["id"], "gemini", "AIza" + "x" * 30, "ok")
+    assert client.get("/api/settings/ai", headers=h).json()["providers"]["gemini"]["has_key"] is True
+    assert client.post("/api/security/delete", json={"username": "outra"}, headers=h).status_code == 422
+    r = client.post("/api/security/delete", json={"username": "@anaa"}, headers=h)
+    assert r.status_code == 200 and r.json()["deletion"]["purge_at"]
+    mail = list(tmp_path.glob("*.html"))
+    assert len(mail) == 1 and "Restaurar minha conta" in mail[0].read_text(encoding="utf-8") and "@anaa" in mail[0].read_text(encoding="utf-8")
+    # em exclusão: o resto do app fecha, mas dá para ver a conta, restaurar ou sair
+    assert client.get("/api/sources", headers=h).status_code == 403
+    assert client.get("/api/me", headers=h).json()["deletion"] is not None
+    # as chaves de IA já foram apagadas
+    with SessionLocal() as db:
+        assert app_config._key(db, me["id"], "gemini") == ""
+    # entrar de novo dentro do prazo funciona e cai na tela de exclusão
+    t = client.post("/api/auth/login", json={"login": "anaa", "password": "segredo-bem-longo"}).json()["token"]
+    h2 = {"Authorization": "Bearer " + t}
+    assert client.get("/api/me", headers=h2).json()["deletion"] is not None
+    assert client.post("/api/security/restore", headers=h2).json()["deletion"] is None
+    assert client.get("/api/sources", headers=h2).status_code == 200
+
+
+def test_conta_expirada_e_apagada(client):
+    from app.accounts import purge_expired
+    h, me = reg(client, "Ana", "anaa", "ana@x.com")
+    client.post("/api/security/delete", json={"username": "anaa"}, headers=h)
+    with SessionLocal() as db:
+        u = db.get(User, me["id"])
+        u.deleted_at = datetime.now(timezone.utc) - timedelta(days=31)
+        db.commit()
+    assert client.post("/api/auth/login", json={"login": "anaa", "password": "segredo-bem-longo"}).status_code == 401
+    with SessionLocal() as db:
+        assert db.get(User, me["id"]) is None
+        assert purge_expired(db) == 0
+    assert client.get("/api/auth/username?u=anaa").json()["state"] == "free"  # o @ volta a ficar livre
+
+
+def test_ia_e_por_conta(client):
+    from app import app_config
+    ha, a = reg(client, "Ana", "ana", "a@x.com")
+    hb, b = reg(client, "Bruno", "bruno", "b@x.com")
+    with SessionLocal() as db:
+        app_config.save_key(db, a["id"], "gemini", "AIza" + "a" * 30, "ok")
+    assert client.get("/api/settings/ai", headers=ha).json()["providers"]["gemini"]["has_key"] is True
+    vb = client.get("/api/settings/ai", headers=hb).json()
+    assert vb["providers"]["gemini"]["has_key"] is False and vb["chain"] == []  # a chave da Ana não vaza
+    client.put("/api/settings/ai", json={"order": ["nvidia", "gemini"]}, headers=hb)
+    assert client.get("/api/settings/ai", headers=ha).json()["order"] == ["gemini", "nvidia"]
+
+
+def test_chaves_antigas_vao_para_a_primeira_conta(client):
+    from app import app_config
+    from app.models import AppSetting, UserSetting
+    ha, a = reg(client, "Ana", "ana", "a@x.com")
+    hb, b = reg(client, "Bruno", "bruno", "b@x.com")
+    with SessionLocal() as db:
+        db.query(UserSetting).delete()
+        db.add(AppSetting(name="gemini_key", value="AIza" + "z" * 30))
+        db.add(AppSetting(name="ai_order", value="nvidia,gemini"))
+        db.commit()
+        app_config.migrate_to_first_user(db)
+    assert client.get("/api/settings/ai", headers=ha).json()["providers"]["gemini"]["has_key"] is True
+    assert client.get("/api/settings/ai", headers=ha).json()["order"] == ["nvidia", "gemini"]
+    assert client.get("/api/settings/ai", headers=hb).json()["providers"]["gemini"]["has_key"] is False

@@ -1,0 +1,169 @@
+import { useEffect, useState } from "react";
+import { api, auth } from "./api";
+import { Logo } from "./Logo";
+import { go, useRoute } from "./router";
+import { THEMES, Theme, applyTheme, loadTheme } from "./theme";
+import { Login } from "./pages/Login";
+import { Today } from "./pages/Today";
+import { Materias } from "./pages/Materias";
+import { Materia } from "./pages/Materia";
+import { Organizar } from "./pages/Organizar";
+import { SourcePage } from "./pages/SourcePage";
+import { Settings } from "./pages/Settings";
+import { Study } from "./pages/Study";
+import { Practice } from "./pages/Practice";
+import { Essays } from "./pages/Essays";
+import { Research } from "./pages/Research";
+import { Exam } from "./pages/Exam";
+import { Notebook } from "./pages/Notebook";
+import { AvatarDefs } from "./profile/Avatar";
+import { Excluida } from "./profile/Excluida";
+import { clearMe, reloadMe, useMe } from "./profile/me";
+
+const NAVKEY = "engram.nav";
+const GEAR = "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z";
+const icon = {
+  hoje: "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
+  materias: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  questoes: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M8.5 12.5l2.5 2.5 4.5-5",
+  escrever: "M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4",
+  prova: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2",
+  caderno: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h11",
+};
+
+function Ico({ d }: { d: string }) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
+const SWATCH: Record<Theme, string> = { claro: "#F4F4F8", escuro: "#0B0B10", neon: "#00E5FF" };
+const SUN = "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4";
+const MOON = "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z";
+
+/** Botão de tema que abre um dropdown com Claro / Escuro / Neon. */
+function ThemeMenu({ theme, setTheme, top, onLogout }: { theme: Theme; setTheme: (t: Theme) => void; top?: boolean; onLogout?: () => void }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: PointerEvent) => { if (!(e.target as Element).closest(".tw")) setOpen(false); };
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", h); window.addEventListener("keydown", k);
+    return () => { document.removeEventListener("pointerdown", h); window.removeEventListener("keydown", k); };
+  }, [open]);
+  const ic = theme === "claro" ? SUN : MOON;
+  return (
+    <div className={"tw" + (top ? " top" : "")}>
+      {top
+        ? <button className="themeic" title="Tema" aria-label="Tema" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Ico d={ic} /></button>
+        : <button className="nav" title="Tema" aria-label="Tema" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Ico d={ic} /> <span className="lb">Tema</span></button>}
+      {open && (
+        <div className="tpop" role="menu" aria-label="Tema">
+          {THEMES.map((t) => (
+            <button key={t.id} role="menuitemradio" aria-checked={theme === t.id} onClick={() => { setTheme(t.id); setOpen(false); }}>
+              <i className="sw" style={{ background: SWATCH[t.id] }} /><span>{t.label}</span>{theme === t.id && <Ico d="M5 12.5l4.5 4.5L19 7.5" />}
+            </button>
+          ))}
+          {onLogout && <button role="menuitem" onClick={() => { setOpen(false); go("/config"); }} style={{ borderTop: "1px solid var(--bd)", borderRadius: 0, marginTop: 4 }}><Ico d={GEAR} /><span>Configurações</span></button>}
+          {onLogout && <button role="menuitem" onClick={onLogout}><Ico d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M16 8l4 4-4 4M20 12H9" /><span>Sair</span></button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ThemePicker({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => void }) {
+  return (
+    <div className="themes" role="group" aria-label="Tema">
+      {THEMES.map((t) => (
+        <button key={t.id} className={theme === t.id ? "on" : ""} onClick={() => setTheme(t.id)}>{t.label}</button>
+      ))}
+    </div>
+  );
+}
+
+/** Só carrega o perfil quando há login. */
+function useMe2(logged: boolean) {
+  const r = useMe();
+  return logged ? r : { ...r, me: null };
+}
+
+export function App() {
+  const [logged, setLogged] = useState(!!auth.token);
+  const [theme, setThemeState] = useState<Theme>(loadTheme());
+  const route = useRoute();
+  const [rail, setRailState] = useState<boolean>(() => { try { return localStorage.getItem(NAVKEY) !== "full"; } catch { return true; } });
+  const setRail = (v: boolean) => { setRailState(v); try { localStorage.setItem(NAVKEY, v ? "rail" : "full"); } catch { /* sem storage */ } };
+  const [badges, setBadges] = useState<{ hoje: number; caderno: number }>({ hoje: 0, caderno: 0 });
+
+  useEffect(() => { auth.onUnauthorized(() => { clearMe(); setLogged(false); }); auth.onAccountDeleted(() => { reloadMe(); }); }, []);
+  const { me } = useMe2(logged);
+  useEffect(() => {
+    if (!logged) return;
+    api.stats().then((s) => setBadges({ hoje: s.due_now, caderno: s.notebook_pending })).catch(() => {});
+  }, [logged, route.name]);
+  const setTheme = (t: Theme) => { applyTheme(t); setThemeState(t); };
+  const logout = () => { api.logout().catch(() => {}); auth.clear(); clearMe(); setLogged(false); go("/"); };
+
+  if (!logged) return <><AvatarDefs /><Login onDone={() => setLogged(true)} theme={theme} setTheme={setTheme} ThemePicker={ThemePicker} /></>;
+  if (me?.deletion) return <><AvatarDefs /><Excluida purgeAt={me.deletion.purge_at} onLogout={logout} /></>;
+
+  const active = ["materias", "materia", "organizar", "fonte", "pesquisar", "questoes", "escrever", "prova"].includes(route.name) ? "materias" : route.name === "estudar" ? "hoje" : route.name;
+  const nav = [
+    { id: "hoje", label: "Hoje", path: "/" },
+    { id: "materias", label: "Matérias", path: "/materias" },
+    { id: "caderno", label: "Erros", path: "/caderno" },
+  ] as const;
+
+  const wide = route.name === "materia";
+  const badgeOf = (id: string) => (id === "hoje" ? badges.hoje : id === "caderno" ? badges.caderno : 0);
+
+  return (
+    <div className="shell">
+      <AvatarDefs />
+      <aside className={"side" + (rail ? " rail" : "")}>
+        <button className="brand" onClick={() => setRail(!rail)} title={rail ? "Expandir menu" : "Recolher menu"} aria-label={rail ? "Expandir menu" : "Recolher menu"} aria-expanded={!rail}><Logo size={30} /> <span className="bt">Engram</span></button>
+        {nav.map((n) => (
+          <button key={n.id} className={"nav" + (active === n.id ? " on" : "")} onClick={() => go(n.path)} title={n.label} aria-label={n.label}>
+            <Ico d={icon[n.id]} /> <span className="lb" style={{ flex: 1 }}>{n.label}</span>{badgeOf(n.id) > 0 && <span className="cnt" aria-label={badgeOf(n.id) + " pendentes"}>{badgeOf(n.id)}</span>}
+          </button>
+        ))}
+        <div style={{ flex: 1 }} />
+        <button className={"nav" + (route.name === "config" ? " on" : "")} onClick={() => go("/config")} title="Configurações" aria-label="Configurações"><Ico d={GEAR} /> <span className="lb">Configurações</span></button>
+        <ThemeMenu theme={theme} setTheme={setTheme} />
+        <button className="nav" onClick={logout} title="Sair" aria-label="Sair"><Ico d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M16 8l4 4-4 4M20 12H9" /> <span className="lb">Sair</span></button>
+      </aside>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <header className="topbar">
+          <Logo size={26} />
+          <ThemeMenu theme={theme} setTheme={setTheme} top onLogout={logout} />
+        </header>
+        <main className={"main" + (wide ? " wide" : "")}>
+          <div className={"page" + (wide ? " wide" : "")}>
+            {route.name === "hoje" && <Today />}
+            {route.name === "materias" && <Materias />}
+            {route.name === "materia" && <Materia id={route.id} tool={route.tool} fonte={route.fonte} />}
+            {route.name === "organizar" && <Organizar />}
+            {route.name === "fonte" && <SourcePage id={route.id} />}
+            {route.name === "estudar" && <Study key={(route.sourceId ?? 0) + "-" + (route.materiaId ?? 0)} sourceId={route.sourceId} materiaId={route.materiaId} />}
+            {route.name === "questoes" && <Practice key={route.sourceId ?? 0} sourceId={route.sourceId} />}
+            {route.name === "escrever" && <Essays key={route.sourceId ?? 0} sourceId={route.sourceId} />}
+            {route.name === "pesquisar" && <Research />}
+            {route.name === "prova" && <Exam />}
+            {route.name === "caderno" && <Notebook />}
+            {route.name === "config" && <Settings area={route.area} onLogout={logout} username={me?.username || ""} />}
+          </div>
+        </main>
+        <nav className="tabbar" aria-label="Principal">
+          {nav.map((n) => (
+            <button key={n.id} className={active === n.id ? "on" : ""} onClick={() => go(n.path)}>
+              <Ico d={icon[n.id]} />{n.label}{badgeOf(n.id) > 0 && <span className="cnt sm" aria-label={badgeOf(n.id) + " pendentes"}>{badgeOf(n.id)}</span>}
+            </button>
+          ))}
+        </nav>
+      </div>
+    </div>
+  );
+}

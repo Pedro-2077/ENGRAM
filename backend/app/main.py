@@ -1,0 +1,66 @@
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi import HTTPException
+from fastapi.staticfiles import StaticFiles
+
+from .config import settings
+from .db import Base, engine, migrate, migrate_profiles
+from .accounts import router as accounts_router, purge_expired
+from .materias import router as materias_router
+from .routes import router
+from .settings_routes import router as settings_router
+from . import app_config, profiles
+from .db import SessionLocal
+
+Base.metadata.create_all(engine)
+migrate()
+migrate_profiles()
+with SessionLocal() as _db:
+    app_config.migrate_to_first_user(_db)
+    profiles.backfill_days(_db)
+    purge_expired(_db)
+
+app = FastAPI(title="Engram")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["X-AI-Used"],
+)
+
+
+@app.middleware("http")
+async def ai_used_header(request, call_next):
+    """Diz ao app qual provedor de IA respondeu (para o selo "Gerado com ...")."""
+    import json as _json
+    from . import ai as _ai
+    run: dict = {}
+    _ai.RUN.set(run)
+    from . import config as _cfg
+    _cfg.CFG.set({})
+    resp = await call_next(request)
+    if run:
+        resp.headers["X-AI-Used"] = _json.dumps(run, ensure_ascii=True, separators=(",", ":"))
+    return resp
+app.include_router(router)
+app.include_router(accounts_router)
+app.include_router(materias_router)
+app.include_router(settings_router)
+
+# Se o frontend foi compilado (frontend/dist), o mesmo servidor entrega o app.
+DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if DIST.is_dir():
+    app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str):
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Rota não encontrada.")
+        f = (DIST / path).resolve()
+        if path and f.is_file() and DIST in f.parents:
+            return FileResponse(f)
+        return FileResponse(DIST / "index.html")

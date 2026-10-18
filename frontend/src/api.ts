@@ -1,0 +1,240 @@
+import type { Block } from "./textFormat";
+export type Source = {
+  id: number; title: string; kind: string; status: "novo" | "pronto" | "erro"; error: string;
+  created_at: string; chars: number; card_count: number; due_count: number; question_count: number; essay_count: number;
+  reviewed_count: number; attempt_count: number; notebook_count: number; essay_attempt_count: number;
+  materia_id: number | null; selected: boolean;
+};
+export type SummaryItem = { topic: string; lines: string[]; remember: string; trap: string };
+export type SourceDetail = Source & { summary: SummaryItem[] };
+export type Card = {
+  id: number; source_id: number | null; materia_id?: number | null; src?: number[]; source_title: string; topic: string; front: string; back: string;
+  due: string; reps: number; intervals: Record<string, string>; mat_id?: number | null; mat_name?: string; origin?: string; interval_days?: number;
+};
+export type Stats = { due_now: number; total_cards: number; sources: number; reviewed_today: number; questions_total: number; notebook_pending: number };
+export type QuestionFull = { id: number; stem: string; options: string[]; correct: number; explanation: string; topic: string; src: number[]; origin: string; tries: number; hits: number; last_right: boolean | null; in_notebook: boolean };
+export type QuestionBody = { stem: string; options: string[]; correct: number; explanation: string; topic: string; src: number[] };
+export type Question = { id: number; source_id: number | null; materia_id?: number | null; src?: number[]; source_title: string; topic: string; stem: string; options: string[] };
+export type Answer = { right: boolean; correct_index: number; explanation: string; in_notebook: boolean; mastered: boolean; cite?: string; src?: number[] };
+export type ExamItem = { question_id: number; topic: string; stem: string; options: string[]; chosen: number; correct_index: number; explanation: string; right: boolean };
+export type ExamResult = { total: number; correct: number; pct: number; by_topic: { topic: string; n: number; ok: number }[]; items: ExamItem[] };
+export type NotebookItem = { id: number; source_id: number | null; source_title: string; topic: string; stem: string; options: string[]; correct_index: number; explanation: string; last_chosen: number; mastered: boolean };
+export type Essay = { id: number; source_id: number | null; materia_id?: number | null; src?: number[]; source_title: string; topic: string; prompt: string; points: number; attempts: number; best: number | null };
+export type EssayFull = { id: number; prompt: string; criteria: string[]; model_answer: string; points: number; topic: string; src: number[]; origin: string; attempts: number; best: number | null };
+export type EssayBody = { prompt: string; criteria: string[]; model_answer: string; points: number; topic: string; src: number[] };
+export type EssayResult = {
+  attempt_id: number; score: number; points: number; headline: string; comment: string;
+  criteria: { t: string; ok: boolean; note: string; src?: number[] }[]; outside: string[]; model_answer: string; can_flashcard: boolean; card_id: number | null;
+};
+export type TutorAnswer = { answer: string; src: string; found: boolean };
+
+export type Materia = {
+  id: number; name: string; description: string; color: number; cover: string;
+  source_count: number; card_count: number; due_count: number; question_count: number; created_at: string;
+};
+export type MateriaLose = { sources: number; summary: boolean; cards: number; questions: number; essays: number; tutor_msgs: number };
+export type MateriaDetail = Materia & { sources: Source[]; budget: number; gen: Record<string, number[]>; lose: MateriaLose };
+export type TutorCite = { source_id: number; n: number; quote: string };
+export type TutorMsg = { id: number; role: "me" | "ia"; text: string; cites: TutorCite[]; found: boolean; used: number[]; created_at: string };
+export type PesqSite = { title: string; url: string; domain: string; type: string; trust: "alta" | "media" | "baixa" };
+export type PesqMsg = { id: number; role: "me" | "ia"; text: string; sites: PesqSite[]; web: boolean; used: AiUsed | null; created_at: string };
+export type StudyTopic = { topic: string; lines: string[]; remember: string; trap: string; src: number[] };
+export type Study = { overview: string; topics: StudyTopic[]; card_count: number; due_count: number; reviewed_count: number; generated: boolean; sources: number[] };
+export type ExamPool = { questions: QuestionFull[]; essays: EssayFull[] };
+export type ExamRunItem = { t: "q" | "e"; id: number; topic: string; text: string; options: string[]; points: number };
+export type ExamRun = { id: number; minutes: number; items: ExamRunItem[] };
+export type ExamRow = { id: number; finished_at: string; nq: number; nd: number; used_seconds: number; grade: number | null; pending: number };
+export type ExamList = { open: ExamRun | null; history: ExamRow[] };
+export type ExamResItem = { t: "q" | "e"; id: number; text: string; topic: string; points: number; got: number | null; options: string[]; chosen: number | null; correct_index: number | null; explanation: string };
+export type ExamDetail = { id: number; minutes: number; finished_at: string; used_seconds: number; grade: number | null; earned: number; total: number; pending: number; items: ExamResItem[] };
+export type ExamFill = { q_made: number; d_made: number; errors: string[] };
+export type Level = "facil" | "medio" | "dificil" | "misto";
+
+export type ResearchItem = { title: string; url: string; text: string; type: string; trust: "alta" | "media" | "baixa"; on: boolean };
+
+export type Avatar = { f: number; h: number; g: number; m: number; b: number };
+export type Me = {
+  id: number; email: string; name: string; username: string; avatar: Avatar; friend_code: string; created_at: string;
+  stats: { streak: number; reviews: number; topics: number }; tfa: boolean; pw_changed_at: string | null;
+  deletion: { at: string; purge_at: string } | null;
+};
+export type Friend = { id: number; name: string; username: string; avatar: Avatar; streak: number };
+export type UserState = { state: "free" | "mine" | "taken" | "short" | "bad"; suggestions: string[] };
+export type SessionOut = { token: string; email: string; user: Me };
+export type LoginOut = Partial<SessionOut> & { need_2fa?: boolean; ticket?: string };
+export type SecurityInfo = { pw_changed_at: string | null; tfa: boolean; backup_left: number; devices: number };
+export type Device = { id: string; device: string; browser: string; kind: string; current: boolean; last_seen: string; created_at: string };
+
+const KEY = "engram.token";
+let token = "";
+try { token = localStorage.getItem(KEY) || ""; } catch { /* sem storage */ }
+let onUnauth: () => void = () => {};
+let onDeleted: () => void = () => {};
+
+export const auth = {
+  get token() { return token; },
+  set(t: string) { token = t; try { localStorage.setItem(KEY, t); } catch { /* */ } },
+  clear() { token = ""; try { localStorage.removeItem(KEY); } catch { /* */ } },
+  onUnauthorized(fn: () => void) { onUnauth = fn; },
+  onAccountDeleted(fn: () => void) { onDeleted = fn; },
+};
+
+export type Prov = "gemini" | "nvidia";
+export type AiProv = {
+  name: string; has_key: boolean; key_masked: string; source: "" | "app" | "env"; tested_at: string; status: "" | "ok" | "limite";
+  model?: string; models?: { id: string; label: string }[];
+};
+export type NvModel = { id: string; label: string; on: boolean };
+export type AiCfg = { mock: boolean; order: Prov[]; enabled: Record<Prov, boolean>; nvidia_models: NvModel[]; providers: Record<Prov, AiProv> };
+/** Quem respondeu à última chamada de IA (cabeçalho X-AI-Used). */
+export type AiUsed = { provider: Prov; name: string; model: string; switched: boolean; failed: { provider: string; kind: string }[] };
+let lastAi: AiUsed | null = null;
+
+export class AIFail extends Error {
+  kind: string;
+  provider: string;
+  tried: { provider: string; kind: string; message: string }[] | null;
+  constructor(message: string, kind: string, provider: string, tried: { provider: string; kind: string; message: string }[] | null = null) { super(message); this.kind = kind; this.provider = provider; this.tried = tried; }
+}
+
+async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (token) headers.set("Authorization", "Bearer " + token);
+  if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  let res: Response;
+  try {
+    res = await fetch("/api" + path, { ...init, headers });
+  } catch {
+    throw new Error("Sem conexão com o servidor. Confira se o backend está rodando.");
+  }
+  if (res.status === 401 && token) { auth.clear(); onUnauth(); }
+  if (!res.ok) {
+    let msg = "Algo deu errado (" + res.status + ").";
+    try {
+      const j = await res.json();
+      if (typeof j.detail === "string") msg = j.detail;
+      else if (j.detail && typeof j.detail === "object" && typeof j.detail.message === "string") {
+        if (j.detail.code === "conta_em_exclusao") onDeleted();
+        if (j.detail.ai) throw new AIFail(j.detail.message, j.detail.kind, j.detail.provider || "IA", j.detail.tried || null);
+        msg = j.detail.message;
+      }
+      else if (Array.isArray(j.detail)) msg = "Confira os campos preenchidos.";
+    } catch (e) { if (e instanceof AIFail) throw e; }
+    throw new Error(msg);
+  }
+  const used = res.headers.get("X-AI-Used");
+  if (used) { try { lastAi = JSON.parse(used); } catch { /* */ } }
+  if (res.status === 204) return undefined as T;
+  if (!(res.headers.get("content-type") || "").includes("json")) throw new Error("O servidor do Engram está desatualizado. Feche a janela preta do iniciar.bat e abra o iniciar.bat de novo.");
+  return res.json();
+}
+
+export const api = {
+  aiCfg: () => req<AiCfg>("/settings/ai"),
+  aiSaveKey: (prov: Prov, key: string) => req<AiCfg>(`/settings/ai/${prov}/key`, { method: "PUT", body: JSON.stringify({ key }) }),
+  aiTest: (prov: Prov) => req<AiCfg>(`/settings/ai/${prov}/test`, { method: "POST" }),
+  aiRemoveKey: (prov: Prov) => req<AiCfg>(`/settings/ai/${prov}/key`, { method: "DELETE" }),
+  /** Devolve (e esquece) quem respondeu à última geração de IA, para mostrar o selo "Gerado com ...". */
+  takeAi: (): AiUsed | null => { const u = lastAi; lastAi = null; return u; },
+  aiChoice: (c: { mock?: boolean; gemini_model?: string; order?: Prov[]; enabled?: Partial<Record<Prov, boolean>>; nvidia_order?: string[]; nvidia_on?: Record<string, boolean> }) => req<AiCfg>("/settings/ai", { method: "PUT", body: JSON.stringify(c) }),
+
+  // conta e perfil
+  login: (login: string, password: string) => req<LoginOut>("/auth/login", { method: "POST", body: JSON.stringify({ login, password }) }),
+  login2fa: (ticket: string, code: string) => req<SessionOut>("/auth/login/2fa", { method: "POST", body: JSON.stringify({ ticket, code }) }),
+  register: (name: string, username: string, email: string, password: string) => req<SessionOut>("/auth/register", { method: "POST", body: JSON.stringify({ name, username, email, password }) }),
+  logout: () => req<{ ok: boolean }>("/auth/logout", { method: "POST" }),
+  usernameFree: (u: string) => req<UserState>("/auth/username?u=" + encodeURIComponent(u)),
+  me: () => req<Me>("/me"),
+  patchMe: (b: { name?: string; username?: string }) => req<Me>("/me", { method: "PATCH", body: JSON.stringify(b) }),
+  myUsername: (u: string) => req<UserState>("/me/username?u=" + encodeURIComponent(u)),
+  saveAvatar: (a: Avatar) => req<Me>("/me/avatar", { method: "PUT", body: JSON.stringify(a) }),
+  friends: () => req<Friend[]>("/friends"),
+  friendLookup: (code: string) => req<{ state: "ok" | "self" | "dup" | "bad"; friend?: Friend }>("/friends/lookup?code=" + encodeURIComponent(code)),
+  friendAdd: (code: string) => req<Friend>("/friends", { method: "POST", body: JSON.stringify({ code }) }),
+  friendRemove: (id: number) => req<{ ok: boolean }>("/friends/" + id, { method: "DELETE" }),
+  security: () => req<SecurityInfo>("/security"),
+  changePassword: (current: string, nw: string, sign_out_others: boolean) => req<{ ok: boolean }>("/security/password", { method: "POST", body: JSON.stringify({ current, new: nw, sign_out_others }) }),
+  tfaStart: (password: string) => req<{ secret: string; uri: string }>("/security/2fa/start", { method: "POST", body: JSON.stringify({ password }) }),
+  tfaConfirm: (code: string) => req<{ codes: string[] }>("/security/2fa/confirm", { method: "POST", body: JSON.stringify({ code }) }),
+  tfaFinish: () => req<Me>("/security/2fa/finish", { method: "POST" }),
+  tfaRegenerate: () => req<{ codes: string[] }>("/security/2fa/regenerate", { method: "POST" }),
+  tfaDisable: (code: string) => req<Me>("/security/2fa/disable", { method: "POST", body: JSON.stringify({ code }) }),
+  tfaCancel: () => req<{ ok: boolean }>("/security/2fa/cancel", { method: "POST" }),
+  devices: () => req<Device[]>("/security/devices"),
+  deviceOut: (id: string) => req<{ ok: boolean }>("/security/devices/" + id, { method: "DELETE" }),
+  devicesOut: () => req<{ ok: boolean; count: number }>("/security/devices/revoke-others", { method: "POST" }),
+  deleteAccount: (username: string) => req<Me>("/security/delete", { method: "POST", body: JSON.stringify({ username }) }),
+  restoreAccount: () => req<Me>("/security/restore", { method: "POST" }),
+  stats: () => req<Stats>("/stats"),
+  sources: () => req<Source[]>("/sources"),
+  source: (id: number) => req<SourceDetail>("/sources/" + id),
+  sourceText: (id: number, offset = 0, limit = 6000) => req<{ text: string; chars: number; offset: number; truncated: boolean }>("/sources/" + id + "/text?offset=" + offset + "&limit=" + limit),
+  sourceOrganized: (id: number) => req<{ blocks: Block[] | null }>("/sources/" + id + "/organized"),
+  organizeSource: (id: number) => req<{ blocks: Block[] }>("/sources/" + id + "/organize", { method: "POST" }),
+  looseSources: () => req<Source[]>("/sources?loose=true"),
+  addText: (title: string, text: string, materiaId?: number) => req<Source>("/sources/text", { method: "POST", body: JSON.stringify({ title, text, materia_id: materiaId ?? null }) }),
+  upload: (file: File, title: string, materiaId?: number) => { const f = new FormData(); f.append("file", file); f.append("title", title); if (materiaId) f.append("materia_id", String(materiaId)); return req<Source>("/sources/upload", { method: "POST", body: f }); },
+  generate: (id: number) => req<SourceDetail>("/sources/" + id + "/generate", { method: "POST" }),
+  remove: (id: number) => req<void>("/sources/" + id, { method: "DELETE" }),
+  cards: (id: number) => req<Card[]>("/sources/" + id + "/cards"),
+  due: (sourceId?: number, materiaId?: number) => req<Card[]>("/cards/due" + (sourceId ? "?source_id=" + sourceId : materiaId ? "?materia_id=" + materiaId : "")),
+  research: (topic: string) => req<ResearchItem[]>("/research", { method: "POST", body: JSON.stringify({ topic }) }),
+  researchSave: (topic: string, items: { title: string; url: string; text: string }[], materiaId?: number) => req<Source>("/research/save", { method: "POST", body: JSON.stringify({ topic, items, materia_id: materiaId ?? null }) }),
+  genEssays: (id: number) => req<{ count: number }>("/sources/" + id + "/generate-essays", { method: "POST" }),
+  essays: (sourceId?: number) => req<Essay[]>("/essays" + (sourceId ? "?source_id=" + sourceId : "")),
+  gradeEssay: (id: number, answer: string) => req<EssayResult>("/essays/" + id + "/grade", { method: "POST", body: JSON.stringify({ answer }) }),
+  essayFlashcard: (attemptId: number) => req<Card>("/essay-attempts/" + attemptId + "/flashcard", { method: "POST" }),
+  tutor: (id: number, question: string) => req<TutorAnswer>("/sources/" + id + "/tutor", { method: "POST", body: JSON.stringify({ question }) }),
+  genQuestions: (id: number) => req<{ count: number }>("/sources/" + id + "/generate-questions", { method: "POST" }),
+  practice: (n: number, sourceId?: number) => req<Question[]>("/questions/practice?n=" + n + (sourceId ? "&source_id=" + sourceId : "")),
+  answer: (id: number, choice: number, mode: "pratica" | "caderno" = "pratica") => req<Answer>("/questions/" + id + "/answer", { method: "POST", body: JSON.stringify({ choice, mode }) }),
+  examNew: (n: number, sourceId?: number) => req<Question[]>("/exams/new?n=" + n + (sourceId ? "&source_id=" + sourceId : "")),
+  examSubmit: (answers: { question_id: number; choice: number }[]) => req<ExamResult>("/exams/submit", { method: "POST", body: JSON.stringify({ answers }) }),
+  notebook: (status: "pending" | "done") => req<NotebookItem[]>("/notebook?status=" + status),
+  master: (id: number, undo = false) => req<Answer>("/questions/" + id + "/master" + (undo ? "?undo=true" : ""), { method: "POST" }),
+  review: (id: number, rating: number) => req<Card>("/cards/" + id + "/review", { method: "POST", body: JSON.stringify({ rating }) }),
+
+  // matérias
+  materias: () => req<Materia[]>("/materias"),
+  materia: (id: number) => req<MateriaDetail>("/materias/" + id),
+  createMateria: (b: { name: string; description: string; color: number; cover: string }) => req<Materia>("/materias", { method: "POST", body: JSON.stringify(b) }),
+  editMateria: (id: number, b: Partial<{ name: string; description: string; color: number; cover: string }>) => req<Materia>("/materias/" + id, { method: "PATCH", body: JSON.stringify(b) }),
+  deleteMateria: (id: number) => req<void>("/materias/" + id, { method: "DELETE" }),
+  moveSources: (b: { source_ids: number[]; materia_id?: number; new_name?: string; to_loose?: boolean }) => req<Materia | null>("/sources/move", { method: "POST", body: JSON.stringify(b) }),
+  setSelection: (id: number, ids: number[]) => req<MateriaDetail>("/materias/" + id + "/selection", { method: "POST", body: JSON.stringify({ selected_ids: ids }) }),
+  tutorHistory: (id: number) => req<TutorMsg[]>("/materias/" + id + "/tutor"),
+  tutorAsk: (id: number, question: string) => req<TutorMsg>("/materias/" + id + "/tutor", { method: "POST", body: JSON.stringify({ question }) }),
+  tutorClear: (id: number) => req<void>("/materias/" + id + "/tutor", { method: "DELETE" }),
+  pesquisaHistory: (id: number) => req<PesqMsg[]>("/materias/" + id + "/pesquisa"),
+  pesquisaAsk: (id: number, question: string) => req<PesqMsg>("/materias/" + id + "/pesquisa", { method: "POST", body: JSON.stringify({ question }) }),
+  pesquisaClear: (id: number) => req<void>("/materias/" + id + "/pesquisa", { method: "DELETE" }),
+  pesquisaSave: (id: number, b: { message_id: number | null; title: string; selected: boolean }) => req<Source>("/materias/" + id + "/pesquisa/save", { method: "POST", body: JSON.stringify(b) }),
+  pesquisaCards: (id: number, message_id: number) => req<{ source: Source; count: number }>("/materias/" + id + "/pesquisa/cards", { method: "POST", body: JSON.stringify({ message_id }) }),
+  study: (id: number) => req<Study>("/materias/" + id + "/study"),
+  studyGenerate: (id: number) => req<Study>("/materias/" + id + "/study/generate", { method: "POST" }),
+  materiaCards: (id: number) => req<Card[]>("/materias/" + id + "/cards"),
+  cardCreate: (mid: number, b: { front: string; back: string; topic: string; src: number[] }) => req<Card>("/materias/" + mid + "/cards", { method: "POST", body: JSON.stringify(b) }),
+  cardEdit: (id: number, b: { front: string; back: string; topic: string; src: number[] }) => req<Card>("/cards/" + id, { method: "PATCH", body: JSON.stringify(b) }),
+  cardDelete: (id: number) => req<{ ok: boolean }>("/cards/" + id, { method: "DELETE" }),
+  cardsGenerate: (mid: number, count: number) => req<Card[]>("/materias/" + mid + "/cards/generate", { method: "POST", body: JSON.stringify({ count }) }),
+  materiaQuestions: (id: number) => req<{ questions: Question[]; sources: number[] }>("/materias/" + id + "/questions"),
+  materiaQuestionsAll: (id: number) => req<QuestionFull[]>("/materias/" + id + "/questions/all"),
+  questionCreate: (mid: number, b: QuestionBody) => req<QuestionFull>("/materias/" + mid + "/questions", { method: "POST", body: JSON.stringify(b) }),
+  questionEdit: (id: number, b: QuestionBody) => req<QuestionFull>("/questions/" + id, { method: "PATCH", body: JSON.stringify(b) }),
+  questionDelete: (id: number) => req<{ ok: boolean }>("/questions/" + id, { method: "DELETE" }),
+  materiaQuestionsGenerate: (id: number, level: Level, count: number) => req<{ questions: Question[]; sources: number[] }>("/materias/" + id + "/questions/generate", { method: "POST", body: JSON.stringify({ level, count }) }),
+  materiaEssaysAll: (id: number) => req<EssayFull[]>("/materias/" + id + "/essays/all"),
+  essayCreate: (id: number, b: EssayBody) => req<EssayFull>("/materias/" + id + "/essays", { method: "POST", body: JSON.stringify(b) }),
+  essayEdit: (eid: number, b: EssayBody) => req<EssayFull>("/essays/" + eid, { method: "PATCH", body: JSON.stringify(b) }),
+  essayDelete: (eid: number) => req<{ ok: boolean }>("/essays/" + eid, { method: "DELETE" }),
+  materiaEssaysGenerate: (id: number, count: number) => req<EssayFull[]>("/materias/" + id + "/essays/generate", { method: "POST", body: JSON.stringify({ count }) }),
+  examPool: (mid: number) => req<ExamPool>("/materias/" + mid + "/exam/pool"),
+  examFill: (mid: number, nq: number, nd: number) => req<ExamFill>("/materias/" + mid + "/exam/fill", { method: "POST", body: JSON.stringify({ nq, nd }) }),
+  examsList: (mid: number) => req<ExamList>("/materias/" + mid + "/exams"),
+  examCreate: (mid: number, minutes: number, items: { t: "q" | "e"; id: number }[]) => req<ExamRun>("/materias/" + mid + "/exams", { method: "POST", body: JSON.stringify({ minutes, items }) }),
+  examFinish: (id: number, answers: Record<number, number>, essays: { id: number; score: number | null }[], used_seconds: number) => req<ExamDetail>("/exams/" + id + "/finish", { method: "POST", body: JSON.stringify({ answers, essays, used_seconds }) }),
+  examEssayScore: (id: number, essay_id: number, score: number) => req<ExamDetail>("/exams/" + id + "/essay", { method: "PATCH", body: JSON.stringify({ essay_id, score }) }),
+  examDetail: (id: number) => req<ExamDetail>("/exams/" + id),
+  examRedo: (id: number) => req<ExamRun>("/exams/" + id + "/redo", { method: "POST" }),
+  examDelete: (id: number) => req<void>("/exams/" + id, { method: "DELETE" }),
+};
