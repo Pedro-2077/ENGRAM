@@ -1,0 +1,1115 @@
+"""Módulo Inglês: textos lidos frase por frase (com tradução guardada) e Palavras.
+
+As Palavras são cartões comuns (Flashcard com deck="en"): mesmo editor e mesma revisão das matérias.
+A tradução de cada frase é feita uma vez (pela IA, em blocos de 20) ou vem do próprio texto, e fica salva.
+"""
+import io
+import json
+import re
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from pydantic import BaseModel, Field
+from pypdf import PdfReader
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from . import ai, rich, schemas
+from . import media as media_mod
+from .config import request_settings as settings
+from .db import get_db
+from .models import EnDict, EnSentence, EnText, Flashcard, Materia, Source, User
+from .routes import _card_out, ai_http
+from .security import current_user
+
+router = APIRouter(prefix="/api/en")
+
+BLOCK = 20          # frases por chamada de tradução
+WBLOCK = 10         # frases por chamada de "preparar as palavras do trecho"
+MAX_SENT = 1500     # frases por texto
+MAX_LEN = 400       # tamanho máximo de uma frase
+
+# ---------- dividir o texto ----------
+PT_W = set("que não nao uma ele ela eles elas do da dos das para com em os você voce mas como foi estava era tinha seu sua são sao está esta isso esse essa muito mais quando porque pelo pela já também ao se me nos lhe dele dela então entao disse homem mulher mesmo onde".split())
+EN_W = set("the and to of was he she you his her with how did not but had who is it that this in on for they them were are be have what when said would could there their an at from so my your will just him me we do does after before because about".split())
+ACC = re.compile(r"[ãõçáéíóúâêôàÃÕÇÁÉÍÓÚÂÊÔ]")
+JUNK = re.compile(r"©|\||^\s*\d+\s*$|^\s*texto (linha a linha|para treinamento)\s*:?\s*$|^\s*(page|página)\s*\d+", re.I)
+
+
+def _lang(line: str) -> str | None:
+    words = re.findall(r"[a-zA-ZÀ-ÿ']+", line.lower())
+    if not words:
+        return None
+    pt = sum(1 for w in words if w in PT_W) + 2 * len(ACC.findall(line))
+    en = sum(1 for w in words if w in EN_W)
+    if pt > en:
+        return "pt"
+    if en > pt:
+        return "en"
+    return None
+
+
+def _norm(t: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
+
+
+def _split(text: str, after_quote: bool = True) -> list[str]:
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text:
+        return []
+    # corta depois de . ! ? (e aspas que fecham), mas não no meio de uma fala entre aspas
+    parts: list[str] = []
+    last = 0
+    for m in re.finditer(r"[.!?…][\"”’)]*\s+(?=[\"“‘(]?[A-Z0-9])", text):
+        chunk = text[last:m.end()]
+        if chunk.count('"') % 2 == 1 or chunk.count("“") > chunk.count("”"):
+            continue
+        if not after_quote and re.search(r"[!?][\"”’]\s+$", chunk):
+            continue  # "Can I sit?" Emma asks. -> a fala e quem fala ficam juntos
+        parts.append(chunk.strip())
+        last = m.end()
+    parts.append(text[last:].strip())
+    out: list[str] = []
+    for p in parts:
+        p = p.strip()
+        while len(p) > MAX_LEN:  # frase longa demais: corta numa vírgula ou ponto e vírgula
+            cut = max(p.rfind(", ", 0, MAX_LEN), p.rfind("; ", 0, MAX_LEN))
+            cut = cut + 1 if cut > 80 else MAX_LEN
+            out.append(p[:cut].strip())
+            p = p[cut:].strip()
+        if p:
+            out.append(p)
+    return out
+
+
+NUM = re.compile(r"^\s*(\d{1,3})(?:[.)]\s+|\s{2,})(\S.*)$")
+
+
+def _numbered(raw: str) -> list[tuple[str, str]] | None:
+    """Formato "parágrafos numerados": 01, 02... em inglês e depois os mesmos números em português."""
+    paras: list[list] = []  # [num, texto]
+    cur = None
+    for line in raw.split("\n"):
+        m = NUM.match(line)
+        if m:
+            cur = [int(m.group(1)), m.group(2).strip()]
+            paras.append(cur)
+        elif cur is not None and line.strip() and line[:1].isspace() and not JUNK.search(line):
+            cur[1] += " " + line.strip()
+        else:
+            cur = None
+    if len(paras) < 4:
+        return None
+    first: dict[int, str] = {}
+    second: dict[int, str] = {}
+    for n, t in paras:
+        t = re.sub(r"\s+", " ", t).strip()
+        if n not in first:
+            first[n] = t
+        elif n not in second:
+            second[n] = t
+    both = [n for n in first if n in second]
+    if len(both) < 2 or len(both) < len(first) * 0.6:
+        return None
+    en_side = sum(1 for n in both if _lang(first[n]) == "en")
+    if en_side < len(both) * 0.6:
+        return None
+    out: list[tuple[str, str]] = []
+    for n in sorted(first):
+        en, pt = first[n], second.get(n, "")
+        es, ps = _split(en), _split(pt) if pt else []
+        if pt and len(es) != len(ps):
+            es2, ps2 = _split(en, False), _split(pt, False)
+            if len(es2) == len(ps2):
+                es, ps = es2, ps2
+        if pt and len(es) == len(ps):
+            out += list(zip(es, ps))
+        elif pt:
+            out.append((en[:MAX_LEN * 2], pt[:MAX_LEN * 2]))  # quantidade de frases diferente: fica o parágrafo inteiro
+        else:
+            out += [(e, "") for e in es]
+    return out[:MAX_SENT]
+
+
+def _plausible(pairs: list[tuple[str, str]]) -> bool:
+    """Tradução de verdade tem tamanho parecido com o inglês. Muitos pares desproporcionais = pareou errado."""
+    with_pt = [(e, p) for e, p in pairs if p]
+    if not with_pt:
+        return True
+    ok = sum(1 for e, p in with_pt if 0.5 <= len(p) / max(1, len(e)) <= 2.2)
+    return ok >= len(with_pt) * 0.75
+
+
+def _repeated(lines: list[str]) -> set[str]:
+    """Linhas que se repetem no documento (cabeçalho, título e instrução de cada página)."""
+    seen: dict[str, int] = {}
+    for l in lines:
+        k = l.strip()
+        if k and len(k) < 140:
+            seen[k] = seen.get(k, 0) + 1
+    return {k for k, n in seen.items() if n >= 2}
+
+
+def _sent_pairs(en: str, pt: str) -> list[tuple[str, str]]:
+    es, ps = _split(en), _split(pt)
+    if len(es) != len(ps):
+        es2, ps2 = _split(en, False), _split(pt, False)
+        if len(es2) == len(ps2):
+            es, ps = es2, ps2
+    if len(es) == len(ps):
+        return list(zip(es, ps))
+    return [(en[:MAX_LEN * 2], pt[:MAX_LEN * 2])]  # quantidade de frases diferente: fica o parágrafo inteiro
+
+
+def _paragraphs(raw: str) -> list[tuple[str, str]] | None:
+    """Formato "parágrafos": a história em inglês e depois a tradução, parágrafo por parágrafo, na mesma ordem."""
+    lines = raw.split("\n")
+    rep = _repeated(lines)
+    blocks: list[list[str]] = [[]]
+    for l in lines:
+        t = l.strip()
+        if not t:
+            if blocks[-1]:
+                blocks.append([])
+            continue
+        if JUNK.search(t) or t in rep:
+            continue
+        blocks[-1].append(t)
+    en_b: list[str] = []
+    pt_b: list[str] = []
+    for b in blocks:
+        if not b:
+            continue
+        labs = {_lang(l) for l in b} - {None}
+        if len(labs) > 1 and len(b) > 1:
+            return None  # inglês e português no mesmo bloco: é outro formato (linha a linha)
+        txt = " ".join(b)
+        lab = _lang(txt)
+        if len(txt.split()) < 6:
+            continue  # título ou rótulo solto
+        (pt_b if lab == "pt" else en_b).append(txt)
+    if len(en_b) < 2 or len(en_b) != len(pt_b):
+        return None
+    out: list[tuple[str, str]] = []
+    for en, pt in zip(en_b, pt_b):
+        out += _sent_pairs(en, pt)
+    return out[:MAX_SENT] if _plausible(out) else None
+
+
+def parse(raw: str) -> list[tuple[str, str]]:
+    """Devolve [(inglês, tradução)]. Se o texto vier em pares "linha em inglês / linha em português"
+    (como as apostilas de curso), usa essa tradução; a cópia só em inglês ("Texto para treinamento") fica de fora."""
+    raw = (raw or "").replace("\r", "").replace("\x00", "")
+    num = _numbered(raw)
+    if num and _plausible(num):
+        return num
+    par = _paragraphs(raw)
+    if par:
+        return par
+    lines = [l.strip() for l in raw.split("\n")]
+    lines = [l for l in lines if l and not JUNK.search(l)]
+    # rótulo de cada linha; linha ambígua segue a anterior
+    runs: list[list] = []
+    prev = None
+    for l in lines:
+        lab = _lang(l) or prev or "en"
+        if runs and runs[-1][0] == lab:
+            runs[-1][1] += " " + l
+        else:
+            runs.append([lab, l])
+        prev = lab
+    pairs: list[tuple[str, str]] = []
+    loose: list[str] = []
+    i = 0
+    while i < len(runs):
+        lab, txt = runs[i]
+        if lab == "en" and i + 1 < len(runs) and runs[i + 1][0] == "pt":
+            pairs.append((txt.strip(), runs[i + 1][1].strip()))
+            i += 2
+            continue
+        if lab == "en":
+            loose.append(txt)
+        i += 1
+    if len(pairs) >= 3 and len(pairs) >= len(runs) * 0.3 and _plausible(pairs):
+        known = _norm(" ".join(e for e, _ in pairs))
+        out = list(pairs)
+        for txt in loose:
+            ws = _norm(txt).split()
+            if ws and sum(1 for w in ws if f" {w} " in f" {known} ") / len(ws) > 0.8:
+                continue  # é a repetição do texto que já veio em pares
+            out += [(s, "") for s in _split(txt)]
+        return [(e[:MAX_LEN * 2], p[:MAX_LEN * 2]) for e, p in out][:MAX_SENT]
+    # texto comum: junta tudo e divide em frases
+    body = " ".join(l for l in lines)
+    return [(s, "") for s in _split(body)][:MAX_SENT]
+
+
+def has_pt(raw: str) -> bool:
+    """O documento tem bastante português (então provavelmente traz a tradução)?"""
+    words = re.findall(r"[a-zA-ZÀ-ÿ']+", (raw or "").lower())
+    pt = sum(1 for w in words if w in PT_W or ACC.search(w))
+    en = sum(1 for w in words if w in EN_W)
+    return pt >= 8 and pt / max(1, pt + en) >= 0.2
+
+
+def doc_title(raw: str) -> str:
+    """Título do próprio documento: primeira linha curta em inglês, sem pontuação final e sem ser só maiúsculas."""
+    for l in (raw or "").split("\n")[:25]:
+        t = l.strip()
+        if not t or JUNK.search(t) or NUM.match(l) or len(t) > 70 or t.upper() == t or t[-1] in ".,;:!?\"”":
+            continue
+        if 1 <= len(t.split()) <= 9 and _lang(t) != "pt":
+            return t
+    return ""
+
+
+def summary_of(pairs: list[tuple[str, str]], raw: str) -> dict:
+    found = sum(1 for _, p in pairs if p)
+    return dict(n=len(pairs), found=found, suspicious=has_pt(raw) and found < len(pairs) * 0.5,
+                preview=[{"en": e, "pt": p} for e, p in pairs[:8]])
+
+
+# ---------- IA ----------
+TRANSLATE = """Traduza do inglês para o português do Brasil as frases numeradas abaixo, que são trechos seguidos de um mesmo texto.
+Traduza de forma natural e fiel ao sentido no contexto (não palavra por palavra). Mantenha a pontuação e as aspas.
+Responda APENAS com JSON: {"t": ["tradução da frase 1", "tradução da frase 2", ...]} com exatamente %d itens, na mesma ordem.
+
+%s"""
+LOOKUP = """Explique, em português do Brasil, o significado da palavra ou expressão em inglês "%s" NESTA frase:
+"%s"
+Responda APENAS com JSON: {"word": "a palavra como está no dicionário", "ipa": "pronúncia em IPA, ex.: /ˈfɑːr.mər/", "pos": "classe gramatical em português, ex.: SUBSTANTIVO, VERBO, ADJETIVO, EXPRESSÃO", "meaning": "tradução curta, 1 a 4 palavras, separadas por vírgula", "context": "uma frase curta dizendo o sentido neste trecho"}"""
+
+PREP = """Você ajuda um brasileiro a ler um texto em inglês. Abaixo estão frases numeradas de um mesmo texto.
+Para CADA frase, liste TODAS as palavras em inglês dela, sem repetir dentro da mesma frase (números podem ficar de fora), com o sentido NESTA frase.
+Cada palavra é um objeto: {"p": "palavra como aparece na frase", "d": "forma de dicionário", "i": "pronúncia IPA, ex.: /pɑːrk/", "c": "CLASSE em português, ex.: SUBSTANTIVO, VERBO, ADJETIVO", "t": "tradução curta, 1 a 4 palavras", "x": "sentido neste trecho, no máximo 10 palavras"}.
+Para palavras BÁSICAS (artigos, preposições, pronomes, conjunções, verbos auxiliares: the, a, and, to, of, was, he, it...) e para estas palavras que a pessoa já conhece: %s
+use só {"p": "palavra", "t": "tradução curta no sentido desta frase"}.
+%s
+Responda APENAS com JSON: {"s": [{"n": 1, %s"w": [{...}, {...}]}, ...]} com exatamente %d itens, na ordem.
+
+%s"""
+
+
+ORGANIZE = """O documento abaixo é um texto em inglês que já vem com a tradução em português, num formato qualquer
+(linha a linha, parágrafos numerados, colunas, inglês numa página e português em outra...).
+Sua tarefa é SÓ ORGANIZAR: junte cada frase em inglês com a tradução dela que está no documento, na ordem do texto.
+REGRAS:
+- NÃO traduza nada e NÃO invente: copie o inglês e o português exatamente como estão no documento.
+- Uma frase por item (pode juntar duas frases curtas se a tradução estiver junta).
+- Ignore títulos, cabeçalhos, rodapés, numeração, dicas e instruções de estudo.
+- Se uma frase em inglês não tiver tradução no documento, use "" no português.
+Responda APENAS com JSON: {"pairs": [{"en": "...", "pt": "..."}]}
+
+DOCUMENTO:
+%s"""
+ORG_LIMIT = 30000
+
+
+def _squash(t: str) -> str:
+    return re.sub(r"[^a-z0-9à-ÿ]+", "", (t or "").lower().replace("’", "'"))
+
+
+def organize(raw: str) -> list[tuple[str, str]]:
+    """A IA junta inglês + tradução que já estão no documento. O que não existir no documento é descartado."""
+    raw = (raw or "").replace("\r", "").replace("\x00", "")
+    if settings.ai_provider == "mock":
+        return parse(raw)
+    data = ai._gemini(ORGANIZE % raw[:ORG_LIMIT])
+    items = data.get("pairs") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        raise ai.AIError("A IA devolveu a organização fora do formato. Tente de novo.", "ilegivel")
+    doc = _squash(raw)
+    out: list[tuple[str, str]] = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        en, pt = ai._s(it.get("en")), ai._s(it.get("pt"))
+        if not en or _squash(en) not in doc:
+            continue  # frase que não está no documento: a IA inventou ou mudou
+        if pt and _squash(pt) not in doc:
+            pt = ""
+        out.append((re.sub(r"\s+", " ", en)[:MAX_LEN * 2], re.sub(r"\s+", " ", pt)[:MAX_LEN * 2]))
+    if len(out) < 2:
+        raise ai.AIError("A IA não conseguiu organizar este documento. Você pode adicionar como está.", "ilegivel")
+    return out[:MAX_SENT]
+
+
+def _translate(items: list[str]) -> list[str]:
+    if settings.ai_provider == "mock":
+        return ["(tradução) " + s for s in items]
+    lst = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(items))
+    data = ai._gemini(TRANSLATE % (len(items), lst))
+    t = data.get("t") if isinstance(data, dict) else None
+    if not isinstance(t, list) or len(t) != len(items):
+        raise ai.AIError("A IA devolveu a tradução fora do formato. Tente de novo.", "ilegivel")
+    return [ai._s(x)[:MAX_LEN * 2] for x in t]
+
+
+def _lookup(word: str, sentence: str) -> dict:
+    if settings.ai_provider == "mock":
+        return {"word": word, "ipa": "", "pos": "PALAVRA", "meaning": "(significado de " + word + ")", "context": "Exemplo de teste."}
+    d = ai._gemini(LOOKUP % (word, sentence))
+    if not isinstance(d, dict) or not ai._s(d.get("meaning")):
+        raise ai.AIError("A IA não explicou a palavra. Tente de novo.", "ilegivel")
+    return {"word": ai._s(d.get("word"))[:80] or word, "ipa": ai._s(d.get("ipa"))[:60], "pos": ai._s(d.get("pos")).upper()[:30],
+            "meaning": ai._s(d.get("meaning"))[:120], "context": ai._s(d.get("context"))[:240]}
+
+
+# ---------- saídas ----------
+def _own_text(db: Session, user: User, tid: int) -> EnText:
+    t = db.get(EnText, tid)
+    if not t or t.user_id != user.id:
+        raise HTTPException(404, "Texto não encontrado.")
+    return t
+
+
+def _own_sentence(db: Session, user: User, sid: int) -> tuple[EnSentence, EnText]:
+    s = db.get(EnSentence, sid)
+    t = db.get(EnText, s.text_id) if s else None
+    if not s or not t or t.user_id != user.id:
+        raise HTTPException(404, "Frase não encontrada.")
+    return s, t
+
+
+def _text_out(db: Session, t: EnText) -> dict:
+    n = db.scalar(select(func.count()).select_from(EnSentence).where(EnSentence.text_id == t.id)) or 0
+    src = db.get(Source, t.source_id) if t.source_id else None
+    mat = db.get(Materia, src.materia_id) if src and src.materia_id else None
+    return dict(id=t.id, title=t.title, kind=t.kind, n=n, pos=min(t.pos, max(0, n - 1)), seen=t.seen,
+                source_id=t.source_id, materia=mat.name if mat else "", created_at=t.created_at, opened=t.opened_at is not None)
+
+
+def _map(s: EnSentence) -> dict:
+    try:
+        d = json.loads(s.map_json or "{}")
+        return d if isinstance(d, dict) else {}
+    except ValueError:
+        return {}
+
+
+def _sent_out(s: EnSentence) -> dict:
+    m = _map(s)
+    return dict(id=s.id, idx=s.idx, en=s.en, pt=s.pt, pt_src=s.pt_src, aud=f"/api/media/{s.aud}" if s.aud else "", aud_id=s.aud or "",
+                terms=m.get("terms") or [], times=m.get("times") or [], prep=_words(s).get("__prep") == PREP_V)
+
+
+def _rows(db: Session, t: EnText) -> list[EnSentence]:
+    return list(db.scalars(select(EnSentence).where(EnSentence.text_id == t.id).order_by(EnSentence.idx)).all())
+
+
+def _reindex(db: Session, t: EnText) -> list[EnSentence]:
+    rows = _rows(db, t)
+    for i, r in enumerate(rows):
+        r.idx = i
+    t.pos = max(0, min(t.pos, len(rows) - 1))
+    t.seen = max(0, min(t.seen, len(rows) - 1))
+    return rows
+
+
+def _make(db: Session, user: User, title: str, raw: str, kind: str, source_id: int | None = None,
+          given: list[tuple[str, str]] | None = None) -> tuple[EnText, int]:
+    pairs = given if given else parse(raw)
+    if not pairs:
+        raise HTTPException(400, "Não achei frases em inglês nesse texto.")
+    t = EnText(user_id=user.id, title=(title.strip() or "Texto em inglês")[:255], kind=kind, source_id=source_id)
+    db.add(t)
+    db.flush()
+    found = 0
+    for i, (en, pt) in enumerate(pairs):
+        db.add(EnSentence(text_id=t.id, idx=i, en=en, pt=pt, pt_src="texto" if pt else ""))
+        found += 1 if pt else 0
+    return t, found
+
+
+# ---------- rotas: textos ----------
+class TextIn(BaseModel):
+    title: str = Field("", max_length=255)
+    text: str = Field(min_length=1, max_length=400_000)
+    kind: str = "colado"
+    pairs: list[list[str]] | None = None  # já organizados pela IA (conferidos de novo aqui)
+
+
+class OrgIn(BaseModel):
+    text: str = Field(min_length=1, max_length=400_000)
+
+
+class TextPatch(BaseModel):
+    title: str | None = Field(None, max_length=255)
+    pos: int | None = None
+
+
+class FromSources(BaseModel):
+    ids: list[int]
+
+
+@router.get("/summary")
+def summary(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    now = datetime.now(timezone.utc)
+    cnt = lambda m, *w: db.scalar(select(func.count()).select_from(m).where(*w)) or 0
+    return dict(texts=cnt(EnText, EnText.user_id == user.id),
+                words=cnt(Flashcard, Flashcard.user_id == user.id, Flashcard.deck == "en"),
+                due=cnt(Flashcard, Flashcard.user_id == user.id, Flashcard.deck == "en", Flashcard.due <= now))
+
+
+@router.get("/texts")
+def texts(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    rows = db.scalars(select(EnText).where(EnText.user_id == user.id).order_by(EnText.opened_at.desc().nullslast(), EnText.id.desc())).all()
+    return [_text_out(db, t) for t in rows]
+
+
+@router.post("/texts")
+def text_create(body: TextIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    given = None
+    if body.pairs:
+        doc = _squash(body.text)
+        given = [(e[:MAX_LEN * 2], (p if p and _squash(p) in doc else "")[:MAX_LEN * 2])
+                 for e, p, *_ in [(x + ["", ""])[:2] for x in body.pairs] if e.strip() and _squash(e) in doc][:MAX_SENT]
+    t, found = _make(db, user, body.title, body.text, "pdf" if body.kind == "pdf" else "colado", given=given)
+    db.commit()
+    return dict(text=_text_out(db, t), found=found)
+
+
+def _page_text(p) -> str:
+    """Modo "layout" mantém as quebras de linha (precisa delas para achar os pares inglês/português)."""
+    try:
+        return p.extract_text(extraction_mode="layout") or ""
+    except Exception:
+        return p.extract_text() or ""
+
+
+@router.post("/parse-pdf")
+async def parse_pdf(file: UploadFile = File(...), user: User = Depends(current_user)):
+    """Lê o PDF e mostra o que vai entrar (quantas frases, se veio tradução) antes de adicionar."""
+    data = await file.read()
+    if len(data) > 25 * 1024 * 1024:
+        raise HTTPException(413, "Arquivo grande demais (máximo 25 MB).")
+    name = file.filename or "texto.pdf"
+    if not name.lower().endswith(".pdf"):
+        raise HTTPException(400, "Use um arquivo PDF.")
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        pages = len(reader.pages)
+        text = "\n\n".join(_page_text(p) for p in reader.pages).replace("\x00", "")
+    except Exception:
+        raise HTTPException(400, "Não consegui ler esse PDF.")
+    pairs = parse(text)
+    if not pairs:
+        raise HTTPException(400, "Não achei texto nesse PDF. PDFs só com imagem ainda não são lidos.")
+    title = doc_title(text) or re.sub(r"[_]+", " ", name.rsplit(".", 1)[0]).strip()
+    return dict(title=title[:255], text=text, pages=pages, file=name, **summary_of(pairs, text))
+
+
+@router.post("/organize")
+def organize_route(body: OrgIn, user: User = Depends(current_user)):
+    """A IA só junta o inglês com a tradução que já está no documento (1 chamada). Não traduz."""
+    try:
+        pairs = organize(body.text)
+    except ai.AIError as e:
+        raise ai_http(e)
+    d = summary_of(pairs, body.text)
+    d["pairs"] = [[e, p] for e, p in pairs]
+    return d
+
+
+@router.get("/sources")
+def sources(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    used = set(db.scalars(select(EnText.source_id).where(EnText.user_id == user.id, EnText.source_id.isnot(None))).all())
+    out = []
+    for m in db.scalars(select(Materia).where(Materia.user_id == user.id).order_by(Materia.name)).all():
+        srcs = db.scalars(select(Source).where(Source.materia_id == m.id).order_by(Source.id)).all()
+        if srcs:
+            out.append(dict(materia=m.name, sources=[dict(id=s.id, title=s.title, used=s.id in used, english=_is_en(s.text)) for s in srcs]))
+    return out
+
+
+def _is_en(text: str) -> bool:
+    sample = (text or "")[:3000]
+    ws = re.findall(r"[a-zA-Z']+", sample.lower())
+    return bool(ws) and sum(1 for w in ws if w in EN_W) / len(ws) > 0.12
+
+
+@router.post("/texts/from-sources")
+def from_sources(body: FromSources, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    used = set(db.scalars(select(EnText.source_id).where(EnText.user_id == user.id, EnText.source_id.isnot(None))).all())
+    made = []
+    for sid in body.ids[:50]:
+        s = db.get(Source, sid)
+        if not s or s.user_id != user.id or sid in used:
+            continue
+        t, _ = _make(db, user, s.title, s.text, "fonte", s.id)
+        made.append(t)
+    if not made:
+        raise HTTPException(400, "Escolha pelo menos uma fonte que ainda não está no Inglês.")
+    db.commit()
+    return [_text_out(db, t) for t in made]
+
+
+@router.get("/texts/{tid}")
+def text_detail(tid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    t = _own_text(db, user, tid)
+    t.opened_at = datetime.now(timezone.utc)
+    db.commit()
+    rows = db.scalars(select(EnSentence).where(EnSentence.text_id == t.id).order_by(EnSentence.idx)).all()
+    return dict(text=_text_out(db, t), sentences=[_sent_out(s) for s in rows])
+
+
+@router.patch("/texts/{tid}")
+def text_patch(tid: int, body: TextPatch, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    t = _own_text(db, user, tid)
+    if body.title is not None and body.title.strip():
+        t.title = body.title.strip()[:255]
+    if body.pos is not None:
+        n = db.scalar(select(func.count()).select_from(EnSentence).where(EnSentence.text_id == t.id)) or 0
+        t.pos = max(0, min(body.pos, n - 1))
+        t.seen = max(t.seen, t.pos)
+    db.commit()
+    return _text_out(db, t)
+
+
+@router.delete("/texts/{tid}", status_code=204)
+def text_delete(tid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    t = _own_text(db, user, tid)
+    auds = {a for (a,) in db.execute(select(EnSentence.aud).where(EnSentence.text_id == t.id, EnSentence.aud != ""))} | _snap_auds(t)
+    db.query(EnSentence).filter(EnSentence.text_id == t.id).delete()
+    db.delete(t)
+    db.commit()
+    media_mod.drop_unused(db, auds)
+
+
+class TrIn(BaseModel):
+    idx: int = 0
+
+
+@router.post("/texts/{tid}/translate")
+def translate(tid: int, body: TrIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Traduz o bloco de 20 frases onde está a frase pedida (só as que ainda não têm tradução)."""
+    t = _own_text(db, user, tid)
+    start = max(0, body.idx) // BLOCK * BLOCK
+    rows = db.scalars(select(EnSentence).where(EnSentence.text_id == t.id, EnSentence.idx >= start, EnSentence.idx < start + BLOCK).order_by(EnSentence.idx)).all()
+    todo = [s for s in rows if not s.pt]
+    if todo:
+        try:
+            out = _translate([s.en for s in todo])
+        except ai.AIError as e:
+            raise ai_http(e)
+        for s, pt in zip(todo, out):
+            s.pt, s.pt_src = pt, "ia"
+        db.commit()
+    return [_sent_out(s) for s in rows]
+
+
+def _words(s: EnSentence) -> dict:
+    try:
+        d = json.loads(s.words_json or "{}")
+        return d if isinstance(d, dict) else {}
+    except ValueError:
+        return {}
+
+
+def _dict_get(db: Session, user: User, keys: set[str]) -> dict[str, EnDict]:
+    if not keys:
+        return {}
+    out = {}
+    for d in db.scalars(select(EnDict).where(EnDict.user_id == user.id, EnDict.key.in_(list(keys)))).all():
+        if _bad({"word": d.word}):
+            db.delete(d)  # guardada com os campos trocados: busca de novo
+        else:
+            out[d.key] = d
+    return out
+
+
+def _dict_put(db: Session, user: User, k: str, e: dict, have: dict[str, EnDict]) -> None:
+    """Guarda a palavra no dicionário da pessoa (o primeiro significado fica; completa pronúncia e classe se faltarem)."""
+    d = have.get(k)
+    if d is None:
+        d = EnDict(user_id=user.id, key=k[:80], word=(e.get("word") or k)[:80], ipa=(e.get("ipa") or "")[:60], pos=(e.get("pos") or "")[:30], meaning=(e.get("meaning") or "")[:120])
+        db.add(d)
+        have[k] = d
+        return
+    if e.get("context"):  # explicação completa: completa o que faltava (uma palavra básica guardada só com a tradução ganha o resto)
+        if not d.pos:
+            d.meaning = (e.get("meaning") or d.meaning)[:120]
+            d.word = (e.get("word") or d.word or k)[:80]
+        d.ipa = d.ipa or (e.get("ipa") or "")[:60]
+        d.pos = d.pos or (e.get("pos") or "")[:30]
+
+
+PREP_V = 2  # versão do preparo (a 1 lia as palavras pela posição e às vezes trocava os campos)
+_IPA = re.compile(r"^/.*/$")
+
+
+def _pw(w) -> dict | None:
+    """Uma palavra da resposta do preparo, como objeto. Aceita também lista, corrigindo quando a IA pulou a forma de dicionário."""
+    if isinstance(w, dict):
+        g = lambda *ks: next((ai._s(w.get(k)) for k in ks if w.get(k)), "")
+        return {"p": g("p", "palavra"), "d": g("d"), "i": g("i", "ipa"), "c": g("c", "pos"), "t": g("t", "meaning"), "x": g("x", "context")}
+    if isinstance(w, list) and len(w) >= 2:
+        v = [ai._s(x) for x in w]
+        if len(v) > 1 and _IPA.match(v[1]):
+            v = [v[0], v[0]] + v[1:]
+        v = (v + [""] * 6)[:6]
+        return {"p": v[0], "d": v[1], "i": v[2], "c": v[3], "t": v[4], "x": v[5]}
+    return None
+
+
+def _bad(e: dict) -> bool:
+    """Entrada com campos trocados (a palavra virou a pronúncia)."""
+    return bool(_IPA.match((e.get("word") or "").strip()))
+
+
+def _prep_ai(rows: list[EnSentence], known: list[str]) -> list[dict]:
+    need_pt = any(not r.pt for r in rows)
+    if settings.ai_provider == "mock":
+        out = []
+        for r in rows:
+            ws = []
+            for tok in r.en.split():
+                k = _wkey(tok)
+                if not k:
+                    continue
+                if len(k) <= 3 or k in known:
+                    ws.append({"p": tok, "t": "(" + k + ")"})
+                else:
+                    ws.append({"p": tok, "d": k, "i": "", "c": "PALAVRA", "t": "(significado de " + k + ")", "x": "Exemplo de teste."})
+            out.append({"n": len(out) + 1, "pt": "(tradução) " + r.en, "w": ws})
+        return out
+    lines = []
+    for i, r in enumerate(rows):
+        lines.append(f"{i + 1}. {r.en}" + (f"\n   (tradução: {r.pt})" if r.pt else "\n   (sem tradução: traduza)"))
+    extra = 'Nas frases "sem tradução", traduza a frase inteira para o português do Brasil, de forma natural, no campo "pt" (nas outras, "pt": "").' if need_pt else ""
+    data = ai._gemini(PREP % (", ".join(known[:150]) or "(nenhuma)", extra, '"pt": "", ' if need_pt else "", len(rows), "\n".join(lines)))
+    items = data.get("s") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        raise ai.AIError("A IA devolveu as palavras fora do formato. Tente de novo.", "ilegivel")
+    return items
+
+
+@router.post("/texts/{tid}/prepare")
+def prepare(tid: int, body: TrIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Prepara as palavras do trecho de 10 frases onde está a frase pedida (1 chamada): significado de cada palavra no
+    sentido da frase, guardado na frase e no dicionário da pessoa. Traduz junto as frases que ainda não têm tradução."""
+    t = _own_text(db, user, tid)
+    start = max(0, body.idx) // WBLOCK * WBLOCK
+    rows = db.scalars(select(EnSentence).where(EnSentence.text_id == t.id, EnSentence.idx >= start, EnSentence.idx < start + WBLOCK).order_by(EnSentence.idx)).all()
+    todo = [r for r in rows if _words(r).get("__prep") != PREP_V]
+    if todo:
+        keys = {_wkey(tok) for r in todo for tok in r.en.split()} - {""}
+        have = _dict_get(db, user, keys)
+        try:
+            items = _prep_ai(todo, sorted(have))
+        except ai.AIError as e:
+            raise ai_http(e)
+        got = 0
+        for i, r in enumerate(todo):
+            it = next((x for x in items if isinstance(x, dict) and x.get("n") == i + 1), None)
+            if it is None and i < len(items) and isinstance(items[i], dict):
+                it = items[i]
+            if not it:
+                continue
+            mine = {_wkey(tok) for tok in r.en.split()} - {""}
+            cache = _words(r)
+            for w in it.get("w") or []:
+                w = _pw(w)
+                if not w:
+                    continue
+                k = _wkey(w["p"]) if _wkey(w["p"]) in mine else _wkey(w["d"])
+                if k not in mine or not w["t"]:
+                    continue
+                if cache.get(k, {}).get("context") and not _bad(cache[k]):
+                    continue  # já tem uma explicação completa desta frase
+                if w["c"] or w["x"]:
+                    e = {"word": (w["d"] or w["p"] or k)[:80], "ipa": w["i"][:60], "pos": w["c"].upper()[:30], "meaning": w["t"][:120], "context": w["x"][:240]}
+                    _dict_put(db, user, k, e, have)
+                else:
+                    d = have.get(k)
+                    e = {"word": (d.word if d else "") or k, "ipa": d.ipa if d else "", "pos": d.pos if d else "", "meaning": w["t"][:120], "context": "", "dict": bool(d)}
+                    if not d:
+                        _dict_put(db, user, k, e, have)
+                cache[k] = e
+                got += 1
+            pt = ai._s(it.get("pt"))
+            if not r.pt and pt:
+                r.pt, r.pt_src = pt[:MAX_LEN * 2], "ia"
+            cache["__prep"] = PREP_V
+            r.words_json = json.dumps(cache, ensure_ascii=False)
+        if not got:
+            db.rollback()
+            raise ai_http(ai.AIError("A IA não explicou as palavras deste trecho. Tente de novo.", "ilegivel"))
+        db.commit()
+    return [_sent_out(r) for r in rows]
+
+
+class SentPatch(BaseModel):
+    en: str | None = Field(None, max_length=2000)
+    pt: str | None = Field(None, max_length=2000)
+    aud: str | None = Field(None, max_length=32)  # "" tira o áudio
+
+
+@router.patch("/sentences/{sid}")
+def sentence_edit(sid: int, body: SentPatch, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Corrige o inglês, a tradução e/ou o áudio da frase."""
+    s, _ = _own_sentence(db, user, sid)
+    old_aud = s.aud
+    if body.en is not None:
+        en = re.sub(r"\s+", " ", body.en).strip()
+        if not en:
+            raise HTTPException(422, "A frase em inglês não pode ficar vazia.")
+        if en != s.en:
+            s.en, s.words_json, s.map_json = en, "{}", "{}"  # as palavras mudaram: o mapeamento não vale mais
+    if body.pt is not None:
+        pt = re.sub(r"\s+", " ", body.pt).strip()
+        if pt != s.pt:
+            s.pt, s.pt_src = pt, ("voce" if pt else "")
+            m = _map(s)
+            if m.get("terms"):
+                m["terms"] = []
+                s.map_json = json.dumps(m)
+    if body.aud is not None:
+        s.aud = media_mod.check(db, user, {"aud_f": body.aud}).get("aud_f", "") if body.aud else ""
+        if s.aud != old_aud:
+            m = _map(s)
+            if m.get("times"):
+                m["times"] = []  # as marcas de tempo eram do áudio anterior
+                s.map_json = json.dumps(m)
+    db.commit()
+    if old_aud and old_aud != s.aud:
+        media_mod.drop_unused(db, {old_aud})
+    return _sent_out(s)
+
+
+class MapIn(BaseModel):
+    terms: list[dict] = []
+    times: list[float | None] = []
+
+
+def _clean_terms(raw: list, ne: int, np_: int) -> list[dict]:
+    out, used_e, used_p = [], set(), set()
+    for t in raw[:60]:
+        if not isinstance(t, dict):
+            continue
+        e = sorted({i for i in t.get("e", []) if isinstance(i, int) and 0 <= i < ne} - used_e)
+        p = sorted({i for i in t.get("p", []) if isinstance(i, int) and 0 <= i < np_} - used_p)
+        if e and p:
+            out.append({"e": e, "p": p})
+            used_e |= set(e)
+            used_p |= set(p)
+    return out
+
+
+@router.put("/sentences/{sid}/map")
+def sentence_map(sid: int, body: MapIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Guarda o mapeamento: termos inglês ↔ português e o tempo de cada palavra no áudio da frase."""
+    s, _ = _own_sentence(db, user, sid)
+    ne, np_ = len(s.en.split()), len(s.pt.split())
+    terms = _clean_terms(body.terms, ne, np_)
+    times: list = []
+    if s.aud and body.times:
+        times = [round(float(x), 2) if isinstance(x, (int, float)) and 0 <= x < 7200 else None for x in body.times[:ne]]
+        times += [None] * (ne - len(times))
+        if not any(x is not None for x in times):
+            times = []
+    s.map_json = json.dumps({"terms": terms, "times": times})
+    db.commit()
+    return _sent_out(s)
+
+
+SUGGEST = """Ligue os termos da frase em inglês aos termos correspondentes da tradução em português.
+As palavras estão numeradas a partir de 0. Um termo pode ter uma ou várias palavras (expressões, verbos com preposição etc.).
+Não ligue palavras que não têm correspondente. Cada palavra entra em no máximo um termo.
+Responda APENAS com JSON: {"terms": [{"e": [números das palavras em inglês], "p": [números das palavras em português]}]}
+
+INGLÊS: %s
+PORTUGUÊS: %s"""
+
+
+@router.post("/sentences/{sid}/suggest-map")
+def sentence_suggest(sid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """A IA sugere os termos (1 chamada). Não salva: a pessoa confere e salva."""
+    s, _ = _own_sentence(db, user, sid)
+    ew, pw = s.en.split(), s.pt.split()
+    if not pw:
+        raise HTTPException(400, "A frase precisa ter tradução para ligar os termos.")
+    if settings.ai_provider == "mock":
+        n = min(len(ew), len(pw))
+        raw = [{"e": [i], "p": [i]} for i in range(0, n, 2)]
+    else:
+        try:
+            data = ai._gemini(SUGGEST % (" ".join(f"{i}:{w}" for i, w in enumerate(ew)), " ".join(f"{i}:{w}" for i, w in enumerate(pw))))
+        except ai.AIError as e:
+            raise ai_http(e)
+        raw = data.get("terms") if isinstance(data, dict) else None
+        if not isinstance(raw, list):
+            raise ai_http(ai.AIError("A IA devolveu os termos fora do formato. Tente de novo.", "ilegivel"))
+    return {"terms": _clean_terms(raw, len(ew), len(pw))}
+
+
+def clean_times(raw, n: int, dur: float | None = None) -> list:
+    """Marcas do áudio: n números crescentes (ou null), dentro do áudio."""
+    out: list = []
+    last = -1.0
+    for k in range(n):
+        v = raw[k] if isinstance(raw, list) and k < len(raw) else None
+        try:
+            v = None if v is None else round(float(v), 2)
+        except (TypeError, ValueError):
+            v = None
+        if v is not None and (v < 0 or v <= last or (dur and v > dur + 0.5)):
+            v = None
+        if v is not None:
+            last = v
+        out.append(v)
+    return out
+
+
+@router.post("/sentences/{sid}/align-ai")
+def sentence_align_ai(sid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """A IA ouve o áudio da frase e marca onde cada palavra começa (1 chamada). Não salva: a pessoa confere e salva."""
+    from .models import Media
+    s, _ = _own_sentence(db, user, sid)
+    m = db.get(Media, s.aud) if s.aud else None
+    path = media_mod.DIR / f"{m.id}.{m.ext}" if m else None
+    if not m or not path.exists():
+        raise HTTPException(400, "A frase não tem áudio seu para marcar.")
+    ew = s.en.split()
+    if settings.ai_provider == "mock":
+        raw = [round(0.1 + k * 0.3, 2) for k in range(len(ew))]
+    else:
+        try:
+            raw = ai.align_audio(path.read_bytes(), media_mod.TYPES[m.ext][1], ew)
+        except ai.AIError as e:
+            raise ai_http(e)
+    times = clean_times(raw, len(ew))
+    if not any(t is not None for t in times):
+        raise ai_http(ai.AIError("A IA não conseguiu achar as palavras neste áudio.", "ilegivel"))
+    return {"times": times}
+
+
+def _snap_auds(t: EnText) -> set[str]:
+    try:
+        return {r.get("aud") for r in json.loads(t.undo_json or "{}").get("rows", []) if r.get("aud")}
+    except (ValueError, AttributeError):
+        return set()
+
+
+def _keep_undo(db: Session, t: EnText) -> set[str]:
+    """Guarda as frases como estão agora, para o Desfazer. Devolve os áudios do Desfazer anterior (podem ficar sem uso)."""
+    old = _snap_auds(t)
+    rows = _rows(db, t)
+    t.undo_json = json.dumps({"rows": [dict(en=r.en, pt=r.pt, pt_src=r.pt_src, words_json=r.words_json, aud=r.aud, map_json=r.map_json) for r in rows]}, ensure_ascii=False)
+    return old
+
+
+@router.post("/texts/{tid}/undo")
+def text_undo(tid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Desfaz o último juntar, dividir ou apagar frase deste texto."""
+    t = _own_text(db, user, tid)
+    try:
+        rows = json.loads(t.undo_json or "{}").get("rows") or []
+    except ValueError:
+        rows = []
+    if not rows:
+        raise HTTPException(400, "Não tem nada para desfazer.")
+    now_auds = {r.aud for r in _rows(db, t) if r.aud}
+    db.query(EnSentence).filter(EnSentence.text_id == t.id).delete()
+    for i, r in enumerate(rows):
+        db.add(EnSentence(text_id=t.id, idx=i, en=r.get("en", ""), pt=r.get("pt", ""), pt_src=r.get("pt_src", ""), words_json=r.get("words_json") or "{}",
+                          aud=r.get("aud", ""), map_json=r.get("map_json") or "{}"))
+    t.undo_json = ""
+    db.flush()
+    out = _reindex(db, t)
+    db.commit()
+    media_mod.drop_unused(db, now_auds)
+    return dict(text=_text_out(db, t), sentences=[_sent_out(r) for r in out])
+
+
+@router.post("/sentences/{sid}/merge")
+def sentence_merge(sid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Junta a frase com a próxima (inglês com inglês, tradução com tradução). Fica o áudio da primeira."""
+    s, t = _own_sentence(db, user, sid)
+    nxt = db.scalar(select(EnSentence).where(EnSentence.text_id == t.id, EnSentence.idx == s.idx + 1))
+    if not nxt:
+        raise HTTPException(400, "Esta é a última frase: não tem próxima para juntar.")
+    stale = _keep_undo(db, t)
+    s.en = (s.en + " " + nxt.en).strip()
+    s.pt = (s.pt + " " + nxt.pt).strip() if (s.pt or nxt.pt) else ""
+    s.pt_src = "voce" if s.pt else ""
+    both = _words(s).get("__prep") == PREP_V and _words(nxt).get("__prep") == PREP_V
+    merged = {**_words(nxt), **_words(s)}
+    merged.pop("__prep", None)
+    if both:
+        merged["__prep"] = PREP_V
+    s.words_json = json.dumps(merged, ensure_ascii=False)
+    s.map_json = "{}"
+    if not s.aud and nxt.aud:
+        s.aud = nxt.aud
+    db.delete(nxt)
+    db.flush()
+    rows = _reindex(db, t)
+    db.commit()
+    media_mod.drop_unused(db, stale)
+    return dict(text=_text_out(db, t), sentences=[_sent_out(r) for r in rows])
+
+
+class SplitIn(BaseModel):
+    en_at: int = Field(ge=1)          # quantas palavras ficam na primeira parte (inglês)
+    pt_at: int | None = Field(None, ge=1)
+
+
+@router.post("/sentences/{sid}/split")
+def sentence_split(sid: int, body: SplitIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Divide a frase em duas. O áudio da frase sai (ele era da frase inteira)."""
+    s, t = _own_sentence(db, user, sid)
+    ew, pw = s.en.split(), s.pt.split()
+    if body.en_at >= len(ew):
+        raise HTTPException(422, "Escolha um ponto no meio da frase em inglês.")
+    if pw and (body.pt_at is None or body.pt_at >= len(pw)):
+        raise HTTPException(422, "Escolha também o ponto no meio da tradução.")
+    stale = _keep_undo(db, t)
+    for r in db.scalars(select(EnSentence).where(EnSentence.text_id == t.id, EnSentence.idx > s.idx)).all():
+        r.idx += 1
+    second = EnSentence(text_id=t.id, idx=s.idx + 1, en=" ".join(ew[body.en_at:]), pt=" ".join(pw[body.pt_at:]) if pw else "",
+                        pt_src=s.pt_src if pw else "")
+    s.en = " ".join(ew[:body.en_at])
+    if pw:
+        s.pt = " ".join(pw[:body.pt_at])
+    old_aud, s.aud = s.aud, ""
+    s.words_json, s.map_json = "{}", "{}"
+    db.add(second)
+    db.flush()
+    rows = _reindex(db, t)
+    db.commit()
+    media_mod.drop_unused(db, stale | ({old_aud} if old_aud else set()))
+    return dict(text=_text_out(db, t), sentences=[_sent_out(r) for r in rows])
+
+
+@router.delete("/sentences/{sid}")
+def sentence_delete(sid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    s, t = _own_sentence(db, user, sid)
+    if db.scalar(select(func.count()).select_from(EnSentence).where(EnSentence.text_id == t.id)) <= 1:
+        raise HTTPException(400, "O texto precisa ter pelo menos uma frase. Para tirar tudo, tire o texto do Inglês.")
+    stale = _keep_undo(db, t)
+    old_aud = s.aud
+    db.delete(s)
+    db.flush()
+    rows = _reindex(db, t)
+    db.commit()
+    media_mod.drop_unused(db, stale | ({old_aud} if old_aud else set()))
+    return dict(text=_text_out(db, t), sentences=[_sent_out(r) for r in rows])
+
+
+@router.post("/sentences/{sid}/retranslate")
+def sentence_retranslate(sid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    s, t = _own_sentence(db, user, sid)
+    try:
+        s.pt = _translate([s.en])[0]
+    except ai.AIError as e:
+        raise ai_http(e)
+    s.pt_src = "ia"
+    db.commit()
+    return _sent_out(s)
+
+
+class WordIn(BaseModel):
+    word: str = Field(min_length=1, max_length=80)
+
+
+def _wkey(w: str) -> str:
+    return re.sub(r"[^a-z'\- ]", "", w.lower()).strip()
+
+
+@router.post("/sentences/{sid}/word")
+def word_lookup(sid: int, body: WordIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Significado da palavra: o que já está nesta frase, senão o do dicionário da pessoa (sem IA), senão 1 chamada."""
+    s, _ = _own_sentence(db, user, sid)
+    k = _wkey(body.word)
+    if not k:
+        raise HTTPException(400, "Escolha uma palavra.")
+    cache = _words(s)
+    if k not in cache or _bad(cache[k]):
+        have = _dict_get(db, user, {k})
+        d = have.get(k)
+        if d:
+            cache[k] = {"word": d.word or k, "ipa": d.ipa, "pos": d.pos, "meaning": d.meaning, "context": "", "dict": True}
+        else:
+            try:
+                cache[k] = _lookup(k, s.en)
+            except ai.AIError as e:
+                raise ai_http(e)
+            _dict_put(db, user, k, cache[k], have)
+        s.words_json = json.dumps(cache, ensure_ascii=False)
+        db.commit()
+    return _word_out(db, user, cache[k], k)
+
+
+@router.post("/sentences/{sid}/explain")
+def word_explain(sid: int, body: WordIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Explicar nesta frase: 1 chamada com o sentido da palavra neste trecho. Fica guardado na frase."""
+    s, _ = _own_sentence(db, user, sid)
+    k = _wkey(body.word)
+    if not k:
+        raise HTTPException(400, "Escolha uma palavra.")
+    try:
+        e = _lookup(k, s.en)
+    except ai.AIError as ex:
+        raise ai_http(ex)
+    cache = _words(s)
+    cache[k] = e
+    have = _dict_get(db, user, {k})
+    _dict_put(db, user, k, e, have)
+    s.words_json = json.dumps(cache, ensure_ascii=False)
+    db.commit()
+    return _word_out(db, user, e, k)
+
+
+def _word_out(db: Session, user: User, e: dict, k: str) -> dict:
+    d = {"word": e.get("word") or k, "ipa": e.get("ipa", ""), "pos": e.get("pos", ""), "meaning": e.get("meaning", ""),
+         "context": e.get("context", ""), "dict": bool(e.get("dict"))}
+    d["saved"] = _find_word(db, user, d["word"]) is not None
+    return d
+
+
+def _find_word(db: Session, user: User, word: str) -> Flashcard | None:
+    w = word.strip().lower()
+    return db.scalar(select(Flashcard).where(Flashcard.user_id == user.id, Flashcard.deck == "en", func.lower(Flashcard.front) == w).limit(1))
+
+
+@router.post("/sentences/{sid}/save-word")
+def word_save(sid: int, body: WordIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Guarda em Palavras a palavra já explicada nesta frase (vira um cartão com a frase de exemplo)."""
+    s, _ = _own_sentence(db, user, sid)
+    k = _wkey(body.word)
+    info = json.loads(s.words_json or "{}").get(k)
+    if not info:
+        raise HTTPException(400, "Toque na palavra primeiro para ver o significado.")
+    word = info.get("word") or k
+    old = _find_word(db, user, word)
+    if old:
+        return dict(card=_card_out(old, "Inglês"), existed=True)
+    c = Flashcard(user_id=user.id, deck="en", origin="texto", front=word, back=info.get("meaning", ""), topic=s.en[:255])
+    db.add(c)
+    db.commit()
+    db.refresh(c)
+    return dict(card=_card_out(c, "Inglês"), existed=False)
+
+
+# ---------- rotas: palavras (cartões do Inglês) ----------
+@router.get("/words", response_model=list[schemas.CardOut])
+def words(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    rows = db.scalars(select(Flashcard).where(Flashcard.user_id == user.id, Flashcard.deck == "en").order_by(Flashcard.id.desc())).all()
+    return [_card_out(c, "Inglês") for c in rows]
+
+
+@router.post("/words", response_model=schemas.CardOut)
+def word_create(body: schemas.CardIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    from .materias import _has, _side, _card_clean
+    front, fh = _side(body.front, body.front_html)
+    back, bh = _side(body.back, body.back_html)
+    md = media_mod.check(db, user, body.media or {})
+    if not _has(front, md, "f") or not _has(back, md, "b"):
+        raise HTTPException(422, "Preencha a palavra e o significado.")
+    c = Flashcard(user_id=user.id, deck="en", origin="manual", front=front, back=back, front_html=fh, back_html=bh,
+                  media_json=json.dumps(md), topic=_card_clean(body.topic, 255))
+    db.add(c)
+    db.commit()
+    db.refresh(c)
+    return _card_out(c, "Inglês")

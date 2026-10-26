@@ -192,7 +192,9 @@ def _card_out(c: Flashcard, title: str = "") -> dict:
     return dict(id=c.id, source_id=c.source_id, materia_id=c.materia_id, src=json.loads(c.src_json or "[]"),
                 source_title=title, topic=c.topic, front=c.front,
                 back=c.back, due=c.due, reps=c.reps, intervals=srs.preview_intervals(c),
-                origin=c.origin or "ia", interval_days=c.interval_days)
+                origin=c.origin or "ia", interval_days=c.interval_days,
+                front_html=c.front_html or "", back_html=c.back_html or "", deck=c.deck or "",
+                media={k: {"id": v, "url": f"/api/media/{v}"} for k, v in json.loads(c.media_json or "{}").items()})
 
 
 def _card_title(db: Session, c: Flashcard) -> str:
@@ -200,7 +202,7 @@ def _card_title(db: Session, c: Flashcard) -> str:
         s = db.get(Source, c.source_id)
         return s.title if s else ""
     m = db.get(Materia, c.materia_id) if c.materia_id else None
-    return m.name if m else ""
+    return m.name if m else ("Inglês" if c.deck == "en" else "")
 
 
 @router.get("/sources/{sid}/cards", response_model=list[schemas.CardOut])
@@ -211,7 +213,7 @@ def source_cards(sid: int, db: Session = Depends(get_db), user: User = Depends(c
 
 
 @router.get("/cards/due", response_model=list[schemas.CardOut])
-def due_cards(source_id: int | None = None, materia_id: int | None = None, limit: int = 50, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def due_cards(source_id: int | None = None, materia_id: int | None = None, deck: str = "", limit: int = 50, db: Session = Depends(get_db), user: User = Depends(current_user)):
     q = (select(Flashcard, Source.title, Materia.name, Source.materia_id)
          .outerjoin(Source, Source.id == Flashcard.source_id).outerjoin(Materia, Materia.id == Flashcard.materia_id)
          .where(Flashcard.user_id == user.id, Flashcard.due <= datetime.now(timezone.utc))
@@ -220,15 +222,17 @@ def due_cards(source_id: int | None = None, materia_id: int | None = None, limit
         q = q.where(Flashcard.source_id == source_id)
     if materia_id:
         q = q.where(Flashcard.materia_id == materia_id)
+    if deck == "en":
+        q = q.where(Flashcard.deck == "en")
     rows = db.execute(q).all()
     mids = {c.materia_id or sm for c, _t, _n, sm in rows if (c.materia_id or sm)}
     names = {m.id: m.name for m in db.scalars(select(Materia).where(Materia.id.in_(mids)))} if mids else {}
     out = []
     for c, t, n, sm in rows:
-        d = _card_out(c, t or n or "")
+        d = _card_out(c, t or n or ("Inglês" if c.deck == "en" else ""))
         mid = c.materia_id or sm
         d["mat_id"] = mid
-        d["mat_name"] = names.get(mid, "") if mid else ""
+        d["mat_name"] = names.get(mid, "") if mid else ("Inglês" if c.deck == "en" else "")
         out.append(d)
     return out
 

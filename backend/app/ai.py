@@ -217,6 +217,44 @@ def _gemini_call(prompt: str, wait: int = 120) -> dict:
         raise AIError("O Gemini devolveu uma resposta que não deu para ler.", "ilegivel")
 
 
+ALIGN = """Ouça o áudio em inglês. Ele lê esta frase, palavra por palavra:
+%s
+
+Para cada palavra numerada, diga em que segundo do áudio ela COMEÇA (número com 2 casas decimais, crescente).
+Se não ouvir uma palavra, use null. Não transcreva nada além disso.
+Responda APENAS com JSON: {"starts":[0.12, 0.45, ...]} com exatamente %d números."""
+
+
+def align_audio(data: bytes, mime: str, words: list[str]) -> list:
+    """Marca onde cada palavra começa no áudio (1 chamada). Só o Gemini ouve áudio; a NVIDIA não."""
+    if "gemini" not in (settings.ai_chain or []) or not settings.gemini_api_key:
+        raise AIError("O seu provedor de IA não ouve áudio: só o Gemini faz isso. As marcas automáticas continuam e você pode ajustar tocando na palavra.", "modelo")
+    import base64
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.gemini_model}:generateContent"
+    prompt = ALIGN % (" ".join(f"{i}:{w}" for i, w in enumerate(words)), len(words))
+    body = {"contents": [{"parts": [{"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}}, {"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json", "temperature": 0}}
+    try:
+        r = httpx.post(url, json=body, headers={"x-goog-api-key": settings.gemini_api_key}, timeout=GEMINI_WAIT)
+    except httpx.HTTPError:
+        raise AIError(f"O Gemini não respondeu em {GEMINI_WAIT} segundos ou ficou sem conexão.", "conexao")
+    if r.status_code == 429:
+        raise AIError("Limite gratuito do Gemini atingido. Espere um pouco e tente de novo.", "limite")
+    if r.status_code in (400, 403) and "API key" in r.text:
+        raise AIError("A chave do Gemini foi recusada.", "chave")
+    if r.status_code == 400:
+        raise AIError(f"O modelo {settings.gemini_model} não aceitou este áudio.", "modelo")
+    if r.status_code != 200:
+        raise AIError(f"O Gemini respondeu com erro {r.status_code}.", "conexao")
+    try:
+        raw = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+        starts = json.loads(_strip_fence(raw))["starts"]
+    except (KeyError, IndexError, ValueError, TypeError):
+        raise AIError("O Gemini devolveu as marcas fora do formato. Tente de novo.", "ilegivel")
+    _note(provider="gemini", name="Gemini", model=_label("gemini", settings.gemini_model), switched=False, failed=[])
+    return starts if isinstance(starts, list) else []
+
+
 def ping(key: str, model: str, provider: str = "gemini") -> None:
     """Testa uma chave com uma chamada mínima. Levanta AIError(kind) se o provedor recusar ou não responder."""
     if provider == "nvidia":

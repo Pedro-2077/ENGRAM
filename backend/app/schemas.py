@@ -42,6 +42,10 @@ class CardOut(BaseModel):
     mat_name: str = ""
     origin: str = "ia"
     interval_days: int = 0
+    front_html: str = ""
+    back_html: str = ""
+    deck: str = ""
+    media: dict[str, dict] = {}
 
 
 class SourceOut(BaseModel):
@@ -486,10 +490,13 @@ class PesquisaCardsOut(BaseModel):
 
 
 class CardIn(BaseModel):
-    front: str
-    back: str
+    front: str = ""
+    back: str = ""
     topic: str = ""
     src: list[int] = []
+    front_html: str | None = None
+    back_html: str | None = None
+    media: dict[str, str] | None = None
 
 
 class CardPatch(BaseModel):
@@ -497,6 +504,9 @@ class CardPatch(BaseModel):
     back: str | None = None
     topic: str | None = None
     src: list[int] | None = None
+    front_html: str | None = None
+    back_html: str | None = None
+    media: dict[str, str] | None = None
 
 
 class CardsGenIn(BaseModel):

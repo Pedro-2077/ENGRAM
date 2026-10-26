@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, Card, Stats } from "../api";
 import { go } from "../router";
 import { Ico, IC, plural } from "../components";
+import { CardImage, ClipButton, ClipLine, useClip } from "../cards/CardMedia";
+import { cardHtml } from "../cards/rich";
+import { SpeakEn } from "../en/speak";
 
 const RATES = [
   { r: 0, label: "Errei" },
@@ -11,8 +14,25 @@ const RATES = [
 ];
 const FOLDER = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
 type Log = { mat: number | null; name: string; r: number };
+type Wait = { card: Card; at: number };
+const REDO = "M4 12a8 8 0 1 0 2.3-5.7 M4 4v4h4";
+const mmss = (ms: number) => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); };
 
-export function Study({ sourceId, materiaId, embedded, onExit }: { sourceId?: number; materiaId?: number; embedded?: boolean; onExit?: () => void }) {
+function Ring({ left, full }: { left: number; full: number }) {
+  const C = 2 * Math.PI * 58;
+  const frac = Math.max(0, Math.min(1, left / full));
+  return (
+    <div className="wt-rg" role="timer" aria-live="off" aria-label={"Volta em " + mmss(left)}>
+      <svg viewBox="0 0 132 132" aria-hidden="true">
+        <circle cx="66" cy="66" r="58" fill="none" stroke="var(--bd)" strokeWidth="6" />
+        <circle cx="66" cy="66" r="58" fill="none" stroke="var(--act)" strokeWidth="6" strokeLinecap="round" strokeDasharray={`${C * frac} ${C}`} transform="rotate(-90 66 66)" />
+      </svg>
+      <b>{mmss(left)}</b>
+    </div>
+  );
+}
+
+export function Study({ sourceId, materiaId, deck, embedded, onExit }: { sourceId?: number; materiaId?: number; deck?: "en"; embedded?: boolean; onExit?: () => void }) {
   const [queue, setQueue] = useState<Card[] | null>(null);
   const [total, setTotal] = useState(0);
   const [shown, setShown] = useState(false);
@@ -22,21 +42,47 @@ export function Study({ sourceId, materiaId, embedded, onExit }: { sourceId?: nu
   const [left, setLeft] = useState<number | null>(null);
   const [err, setErr] = useState("");
   const [rErr, setRErr] = useState("");
+  const [waiting, setWaiting] = useState<Wait[]>([]);
+  const [back, setBack] = useState<number[]>([]);
+  const [now, setNow] = useState(Date.now());
   const t0 = useRef(Date.now());
-  const global = !sourceId && !materiaId;
+  const global = !sourceId && !materiaId && !deck;
+  const home = sourceId ? "/fonte/" + sourceId : materiaId ? "/materia/" + materiaId : deck ? "/ingles/palavras" : "/";
 
   const load = useCallback(() => {
     setErr(""); setQueue(null);
-    Promise.all([api.due(sourceId, materiaId), global ? api.stats() : Promise.resolve(null)])
-      .then(([q, s]) => { setQueue(q); setTotal(q.length); setStats(s); setDone(0); setLog([]); setShown(false); setLeft(null); t0.current = Date.now(); })
+    Promise.all([api.due(sourceId, materiaId, deck), global ? api.stats() : Promise.resolve(null)])
+      .then(([q, s]) => { setQueue(q); setTotal(q.length); setStats(s); setDone(0); setLog([]); setShown(false); setLeft(null); setWaiting([]); setBack([]); t0.current = Date.now(); })
       .catch(() => setErr("Não deu para carregar seus cartões"));
-  }, [sourceId, materiaId, global]);
+  }, [sourceId, materiaId, deck, global]);
   useEffect(() => { load(); }, [load]);
 
   const card = queue && queue[0];
+  // áudio: toca uma vez sozinho quando o cartão (ou a resposta) aparece; depois só com clique ou R
+  const fClip = useClip(card?.media?.aud_f?.url, true, card);
+  const bClip = useClip(shown ? card?.media?.aud_b?.url : undefined, true, card);
 
   // ao terminar a sessão, vê quantos ainda vencem (a sessão tem no máximo 50)
-  const finished = !!queue && !card && total > 0;
+  const finished = !!queue && !card && waiting.length === 0 && total > 0;
+
+  // cartões errados esperam o tempo deles e voltam para a fila logo depois do cartão atual
+  useEffect(() => {
+    if (waiting.length === 0) return;
+    const h = window.setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      const ready = waiting.filter((w) => w.at <= t);
+      if (ready.length === 0) return;
+      setWaiting((ws) => ws.filter((w) => w.at > t));
+      setBack((b) => [...b, ...ready.map((w) => w.card.id)]);
+      setQueue((q) => { const cur = q || []; const rc = ready.map((w) => w.card); return cur.length ? [cur[0], ...rc, ...cur.slice(1)] : rc; });
+    }, 1000);
+    return () => window.clearInterval(h);
+  }, [waiting]);
+  const reviewNow = () => {
+    const ws = [...waiting].sort((a, b) => a.at - b.at);
+    setWaiting([]); setBack((b) => [...b, ...ws.map((w) => w.card.id)]); setQueue(ws.map((w) => w.card)); setShown(false);
+  };
   useEffect(() => { if (finished && global) api.stats().then((s) => setLeft(s.due_now)).catch(() => setLeft(0)); }, [finished, global]);
 
   const rate = useCallback(async (r: number) => {
@@ -47,10 +93,16 @@ export function Study({ sourceId, materiaId, embedded, onExit }: { sourceId?: nu
       setLog((l) => [...l, { mat: card.mat_id ?? null, name: card.mat_name ?? "", r }]);
       setQueue((q) => {
         if (!q) return q;
-        const rest = q.slice(1);
-        // "Errei" volta para o fim da fila desta sessão
-        return r === 0 ? [...rest, { ...q[0], ...res, mat_id: q[0].mat_id, mat_name: q[0].mat_name }] : rest;
+        return q.slice(1);
       });
+      setBack((b) => b.filter((x) => x !== card.id));
+      if (r === 0) {
+        // "Errei": o cartão espera o tempo que o servidor marcou (10 min) e volta nesta sessão
+        const at = new Date(res.due).getTime();
+        const nc = { ...card, ...res, mat_id: card.mat_id, mat_name: card.mat_name };
+        setWaiting((ws) => [...ws.filter((w) => w.card.id !== card.id), { card: nc, at: isNaN(at) ? Date.now() + 600000 : at }]);
+        setNow(Date.now());
+      }
       if (r !== 0) setDone((d) => d + 1);
       setShown(false);
     } catch { setRErr("Não deu para salvar essa avaliação. Seu progresso anterior continua salvo. Tente de novo."); }
@@ -60,12 +112,13 @@ export function Study({ sourceId, materiaId, embedded, onExit }: { sourceId?: nu
     const f = (e: KeyboardEvent) => {
       if (!card) return;
       if (e.target instanceof HTMLElement && ["INPUT", "TEXTAREA"].includes(e.target.tagName)) return;
+      if ((e.key === "r" || e.key === "R") && !e.ctrlKey && !e.metaKey && !e.altKey) { const c = shown && bClip ? bClip : fClip; if (c) { e.preventDefault(); c.replay(); } return; }
       if (!shown && (e.key === " " || e.key === "Enter")) { e.preventDefault(); setShown(true); }
       else if (shown && ["1", "2", "3", "4"].includes(e.key)) rate(Number(e.key) - 1);
     };
     window.addEventListener("keydown", f);
     return () => window.removeEventListener("keydown", f);
-  }, [card, shown, rate]);
+  }, [card, shown, rate, fClip, bClip]);
 
   if (err) {
     return (
@@ -91,6 +144,31 @@ export function Study({ sourceId, materiaId, embedded, onExit }: { sourceId?: nu
     );
   }
 
+  if (!card && waiting.length > 0) {
+    const next = Math.min(...waiting.map((w) => w.at));
+    const one = waiting.length === 1;
+    return (
+      <div className="study-wrap">
+        <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}>
+          {embedded ? <span /> : <button className="btn2" style={{ minHeight: 40 }} onClick={() => go(home)}>Sair</button>}
+          <span className="mono">{done} DE {total} REVISADOS · {waiting.length} ESPERANDO</span>
+        </div>
+        <div className="progress" role="progressbar" aria-valuenow={Math.round((done / Math.max(1, total)) * 100)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: (done / Math.max(1, total)) * 100 + "%" }} /></div>
+        <div className="panel wt">
+          <Ring left={next - now} full={600000} />
+          <span className="mono">QUASE LÁ</span>
+          <h2>{one ? "Falta 1 cartão" : `Faltam ${waiting.length} cartões`}</h2>
+          <p className="mu">{one ? "Você errou este cartão há pouco. Ele volta quando o tempo acabar, para fixar melhor." : "Você errou estes cartões há pouco. O próximo volta quando o tempo acabar, e os outros em seguida."}</p>
+          <div className="wt-acts">
+            <button className="btn2" onClick={() => (embedded ? onExit?.() : go(home))}>Sair e continuar depois</button>
+            <button className="lk" onClick={reviewNow}><Ico d={REDO} s={15} />Revisar agora mesmo</button>
+          </div>
+          <p className="mu" style={{ fontSize: 12.5 }}>Se sair, {one ? "ele espera" : "eles esperam"} por você em Hoje.</p>
+        </div>
+      </div>
+    );
+  }
+
   if (!card) {
     if (total === 0) {
       return (
@@ -99,7 +177,7 @@ export function Study({ sourceId, materiaId, embedded, onExit }: { sourceId?: nu
             <p className="mono">SESSÃO TERMINADA</p>
             <h1>Nada para revisar</h1>
             <p className="mu">Nenhum cartão vence agora.</p>
-            {embedded ? <button className="btn" onClick={onExit}>Voltar para o Tutor</button> : <button className="btn" onClick={() => go("/")}>Voltar para Hoje</button>}
+            {embedded ? <button className="btn" onClick={onExit}>Voltar para o Tutor</button> : deck ? <button className="btn" onClick={() => go(home)}>Voltar para Palavras</button> : <button className="btn" onClick={() => go("/")}>Voltar para Hoje</button>}
           </div>
         </div>
       );
@@ -150,7 +228,7 @@ export function Study({ sourceId, materiaId, embedded, onExit }: { sourceId?: nu
           <div className="stack" style={{ gap: 8 }}>
             {more > 0
               ? <button className="btn block" onClick={load}>Continuar com {more > 50 ? "os próximos 50" : more === 1 ? "o 1 que resta" : `os ${more} que restam`}</button>
-              : <button className="btn block" onClick={() => go("/")}>Voltar para Hoje</button>}
+              : <button className="btn block" onClick={() => go(home)}>{deck ? "Voltar para Palavras" : "Voltar para Hoje"}</button>}
             {worst && <>
               <button className="btn2 block" onClick={() => go(`/materia/${worst.id}/questoes`)}>Praticar questões de {worst.name}</button>
               <p className="mu" style={{ fontSize: 12, lineHeight: 1.5 }}>Sugestão: foi a matéria em que você mais errou hoje ({plural(worst.bad, "erro", "erros")}). Abre as Questões dentro dela.</p>
@@ -163,24 +241,31 @@ export function Study({ sourceId, materiaId, embedded, onExit }: { sourceId?: nu
   }
 
   const pct = total ? Math.round((done / total) * 100) : 0;
+  const en = card.deck === "en";
   const later = global && stats && stats.due_now > total ? stats.due_now - total : 0;
   return (
     <div className="study-wrap">
       <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}>
-        {embedded ? <span /> : <button className="btn2" style={{ minHeight: 40 }} onClick={() => go(sourceId ? "/fonte/" + sourceId : materiaId ? "/materia/" + materiaId : "/")}>Sair</button>}
-        <span className="mono">CARTÃO {Math.min(done + 1, total)} DE {total} · RESTAM {Math.max(0, total - done - 1)}</span>
+        {embedded ? <span /> : <button className="btn2" style={{ minHeight: 40 }} onClick={() => go(home)}>Sair</button>}
+        <span className="mono">{back.includes(card.id) ? "CARTÃO DE VOLTA" : `CARTÃO ${Math.min(done + 1, total)} DE ${total} · RESTAM ${Math.max(0, total - done - 1)}`}{waiting.length > 0 ? ` · ${waiting.length} ESPERANDO` : ""}</span>
       </div>
       <div className="progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: pct + "%" }} /></div>
       {later > 0 && <p className="mu" style={{ fontSize: 12.5, lineHeight: 1.5 }}>{stats!.due_now} cartões vencem hoje. Esta sessão tem {total}; os outros {later} ficam para depois, sem perder nada.</p>}
 
       <div className="panel card-face">
-        {card.mat_name && !embedded && <span className="mchip"><Ico d={FOLDER} s={14} />{card.mat_name}</span>}
-        <span className="mono">{(card.topic || card.source_title).toUpperCase()}</span>
-        <div>{card.front}</div>
+        {back.includes(card.id) && <span className="bk"><Ico d={REDO} s={13} />De volta · você errou há 10 min</span>}
+        {card.mat_name && !embedded && !en && <span className="mchip"><Ico d={FOLDER} s={14} />{card.mat_name}</span>}
+        <span className="mono">{(en ? "Inglês" : card.topic || card.source_title).toUpperCase()}</span>
+        <div className="fq"><div className="rtx" dangerouslySetInnerHTML={{ __html: cardHtml(card, "f") }} />{fClip ? <ClipButton clip={fClip} /> : en && <SpeakEn text={card.front} />}</div>
+        {fClip && <ClipLine clip={fClip} />}
+        {card.media?.img_f && <CardImage key={"if" + card.id} src={card.media.img_f.url} />}
         {shown && (
           <>
             <hr style={{ border: 0, borderTop: "1px solid var(--bd)", width: "100%" }} />
-            <div style={{ color: "var(--act)" }}>{card.back}</div>
+            <div className="fq"><div className="rtx" style={{ color: "var(--act)" }} dangerouslySetInnerHTML={{ __html: cardHtml(card, "b") }} />{bClip && <ClipButton clip={bClip} />}</div>
+            {bClip && <ClipLine clip={bClip} />}
+            {card.media?.img_b && <CardImage key={"ib" + card.id} src={card.media.img_b.url} />}
+            {en && card.topic && <p className="en-ex"><span>{card.topic}</span><SpeakEn text={card.topic} label="Ouvir a frase" /></p>}
           </>
         )}
       </div>
@@ -205,7 +290,7 @@ export function Study({ sourceId, materiaId, embedded, onExit }: { sourceId?: nu
           )}
         </>
       )}
-      <p className="mu" style={{ fontSize: 12, textAlign: "center" }}>Atalhos: espaço mostra a resposta, 1 a 4 avaliam.</p>
+      <p className="mu" style={{ fontSize: 12, textAlign: "center" }}>Atalhos: espaço mostra a resposta, 1 a 4 avaliam{card.media?.aud_f || card.media?.aud_b ? ", R toca o áudio de novo" : ""}.</p>
     </div>
   );
 }

@@ -1,0 +1,425 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, Card, EnOrg, EnPdf, EnPreview, EnSourceGroup, EnText } from "../api";
+import { Fail, toFail } from "../aiError";
+import { go } from "../router";
+import { Confirm, Dots, Ico, IC, plural } from "../components";
+import { PreviewData, PreviewDialog } from "../cards/Preview";
+import { cardHtml } from "../cards/rich";
+import { Editor, dueMs, dueText } from "./MateriaCartoes";
+import { SpeakEn } from "../en/speak";
+
+export const LANG = "M4 5h7 M7.5 3v2 M5.5 9c1.5 3 3.5 5 6 6 M10 5c-.5 4-2.8 8-6 10 M13 20l4-9 4 9 M14.5 17h5";
+const PASTE = "M9 4h6v3H9z M7 5H5v16h14V5h-2 M8 12h8 M8 16h5";
+const FOLD = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
+const CHECK = "M5 12.5l4.5 4.5L19 7.5";
+const COLORS = ["rgb(124, 108, 240)", "rgb(46, 196, 160)", "rgb(242, 163, 58)", "rgb(79, 157, 255)", "rgb(236, 92, 120)"];
+
+/** Módulo Inglês: Textos (ler frase por frase) e Palavras (cartões do Inglês, com a mesma revisão das matérias). */
+export function Ingles({ tab }: { tab: "textos" | "palavras" }) {
+  const [texts, setTexts] = useState<EnText[] | null>(null);
+  const [words, setWords] = useState<Card[] | null>(null);
+  const [err, setErr] = useState("");
+  const [info, setInfo] = useState(false);
+  const [add, setAdd] = useState(false);
+  const [editor, setEditor] = useState<{ card: Card | null } | null>(null);
+  const [peek, setPeek] = useState<{ card: Card; d: PreviewData } | null>(null);
+  const [delW, setDelW] = useState<Card | null>(null);
+  const [delT, setDelT] = useState<EnText | null>(null);
+  const [ren, setRen] = useState<EnText | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState("");
+  const [toast, setToast] = useState("");
+  const tRef = useRef<number>();
+  const say = (t: string) => { setToast(t); window.clearTimeout(tRef.current); tRef.current = window.setTimeout(() => setToast(""), 3500); };
+  useEffect(() => () => window.clearTimeout(tRef.current), []);
+
+  const load = useCallback(() => {
+    setErr("");
+    Promise.all([api.enTexts(), api.enWords()]).then(([t, w]) => { setTexts(t); setWords(w); }).catch((e) => setErr(e.message || "Não deu para carregar o Inglês."));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!info) return;
+    const h = (ev: PointerEvent) => { if (!(ev.target as Element).closest(".pop, .infob")) setInfo(false); };
+    document.addEventListener("pointerdown", h);
+    return () => document.removeEventListener("pointerdown", h);
+  }, [info]);
+
+  const pal = tab === "palavras";
+  const due = (words || []).filter((c) => dueMs(c.due) <= Date.now()).length;
+  const peekOf = (c: Card) => setPeek({ card: c, d: { topic: "Inglês", fh: cardHtml(c, "f"), bh: cardHtml(c, "b"), media: c.media || {} } });
+
+  const head = (
+    <div style={{ position: "relative" }}>
+      <div className="cm-top">
+        <div style={{ minWidth: 0 }}>
+          <p className="mono">INGLÊS</p>
+          <div className="row" style={{ gap: 6, flexWrap: "nowrap", marginTop: 6 }}>
+            <h1>Inglês</h1>
+            <button className="infob" aria-label="Como funciona o Inglês" aria-haspopup="dialog" aria-expanded={info} onClick={() => setInfo(!info)}><Ico d={IC.info} s={20} /></button>
+          </div>
+        </div>
+        <button className="btn en-add" aria-label={pal ? "Nova palavra" : "Adicionar texto"} onClick={() => (pal ? setEditor({ card: null }) : setAdd(true))}>
+          <Ico d={IC.plus} s={16} /><span className="cm-bl">{pal ? "Palavra" : "Texto"}</span>
+        </button>
+      </div>
+      {info && (
+        <div className="pop" style={{ top: 84 }} role="dialog" aria-label="Como funciona o Inglês">
+          <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}><strong>Como funciona</strong><button className="more" aria-label="Fechar" onClick={() => setInfo(false)}><Ico d={IC.x} s={16} /></button></div>
+          <div className="pi"><b>Textos</b><span>Você lê frase por frase, com a voz em inglês, vê a tradução e treina ouvindo e escrevendo. O app lembra onde você parou.</span></div>
+          <div className="pi"><b>Tradução</b><span>Se o texto já traz a tradução (como as apostilas do curso), ela é usada. Senão, a IA traduz 20 frases por vez, uma vez só, e fica guardado.</span></div>
+          <div className="pi"><b>Palavras</b><span>As palavras que você guarda viram cartões e entram na revisão do Hoje, junto com as matérias.</span></div>
+        </div>
+      )}
+    </div>
+  );
+  const tabs = (
+    <div className="tabs en-tabs" role="tablist" aria-label="Inglês">
+      <button role="tab" aria-selected={!pal} className={!pal ? "on" : ""} onClick={() => go("/ingles")}>Textos{texts ? " · " + texts.length : ""}</button>
+      <button role="tab" aria-selected={pal} className={pal ? "on" : ""} onClick={() => go("/ingles/palavras")}>Palavras{words ? " · " + words.length : ""}</button>
+    </div>
+  );
+
+  let body;
+  if (err) {
+    body = (
+      <div className="panel stack" style={{ borderColor: "var(--dg)", gap: 12 }} role="alert">
+        <h2>Não deu para carregar o Inglês</h2>
+        <p className="mu" style={{ lineHeight: 1.55 }}>{err} Seus textos e palavras continuam salvos.</p>
+        <div className="row"><button className="btn" onClick={load}>Tentar de novo</button></div>
+      </div>
+    );
+  } else if (!texts || !words) {
+    body = <div className="grid3 wide" aria-busy="true">{[0, 1, 2].map((i) => <div key={i} className="sk" style={{ height: 170 }} />)}</div>;
+  } else if (!pal) {
+    body = texts.length === 0 ? (
+      <div className="stack" style={{ gap: 14, alignItems: "center", textAlign: "center", padding: "40px 8px" }}>
+        <span style={{ color: "var(--act)" }}><Ico d={LANG} s={32} /></span>
+        <h1>Seu primeiro texto em inglês</h1>
+        <p className="mu" style={{ lineHeight: 1.55, maxWidth: 400 }}>Cole um texto, envie um PDF ou use uma fonte que já está numa matéria.</p>
+        <div className="row" style={{ justifyContent: "center" }}><button className="btn" onClick={() => setAdd(true)}>Adicionar texto</button></div>
+      </div>
+    ) : (
+      <div className="grid3 wide">
+        {texts.map((t, i) => {
+          const fin = t.n > 0 && t.seen >= t.n - 1;
+          const started = t.opened || t.seen > 0 || t.pos > 0;
+          const pct = t.n ? Math.round(((fin ? t.n : t.pos + (started ? 1 : 0)) / t.n) * 100) : 0;
+          const open = () => go("/ingles/texto/" + t.id);
+          return (
+            <div key={t.id} className="panel en-tc" role="link" tabIndex={0} aria-label={"Abrir " + t.title}
+              onClick={(e) => { if (!(e.target as Element).closest(".more, .menu")) open(); }}
+              onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); open(); } }}>
+              <div className="en-cov" style={{ backgroundColor: COLORS[((t.title.match(/[A-Za-zÀ-ÿ]/) || ["T"])[0].charCodeAt(0) + i * 0) % COLORS.length] }}><span aria-hidden="true">{((t.title.match(/[A-Za-zÀ-ÿ]/) || ["T"])[0]).toUpperCase()}</span></div>
+              <div className="stack" style={{ padding: "14px 16px 16px", gap: 8, flex: 1 }}>
+                <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap", gap: 8 }}>
+                  <h2 style={{ lineHeight: 1.3, minWidth: 0, overflowWrap: "anywhere" }}>{t.title}</h2>
+                  <Dots label={"Mais ações de " + t.title} items={[
+                    { label: "Renomear...", onClick: () => setRen(t) },
+                    { label: "Tirar do Inglês...", danger: true, onClick: () => setDelT(t) },
+                  ]} />
+                </div>
+                <p className="mu" style={{ fontSize: 12 }}>{plural(t.n, "frase", "frases")} · {t.kind === "fonte" ? (t.materia ? "da matéria " + t.materia : "de uma fonte") : t.kind === "pdf" ? "PDF" : "colado"}</p>
+                <div className="en-pg"><i style={{ width: pct + "%" }} /></div>
+                <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap", gap: 8 }}>
+                  <span className="mu" style={{ fontSize: 12 }}>{fin ? "Lido até o fim" : started ? `Frase ${t.pos + 1} de ${t.n}` : "Não começado"}</span>
+                  <span className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+                    {fin ? <span className="badge ok">Concluído</span> : !started && <span className="badge">Novo</span>}
+                    <span style={{ fontSize: 13, fontWeight: 600, color: "var(--act)", whiteSpace: "nowrap" }}>{fin ? "Ler de novo" : started ? "Continuar" : "Começar"} ›</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  } else {
+    const term = q.trim().toLowerCase();
+    const list = words.filter((c) => !term || (c.front + " " + c.back + " " + c.topic).toLowerCase().includes(term));
+    body = words.length === 0 ? (
+      <div className="stack" style={{ gap: 14, alignItems: "center", textAlign: "center", padding: "40px 8px" }}>
+        <span style={{ color: "var(--act)" }}><Ico d={IC.cards} s={32} /></span>
+        <h1>Nenhuma palavra ainda</h1>
+        <p className="mu" style={{ lineHeight: 1.55, maxWidth: 400 }}>Num texto, toque numa palavra e use "Guardar em Palavras". Ou crie uma à mão.</p>
+        <div className="row" style={{ justifyContent: "center" }}><button className="btn" onClick={() => setEditor({ card: null })}>Criar palavra</button></div>
+      </div>
+    ) : (
+      <>
+        <div className="row en-ps" style={{ gap: 8, flexWrap: "nowrap" }}>
+          <input className="field" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar nas palavras" aria-label="Buscar nas palavras" style={{ flex: 1, minWidth: 0 }} />
+          {due > 0 ? <button className="btn2" style={{ whiteSpace: "nowrap" }} onClick={() => go("/estudar/en")}>Revisar {due}</button> : <span className="badge ok" style={{ whiteSpace: "nowrap" }}>em dia</span>}
+        </div>
+        {list.length === 0 ? (
+          <div className="stack" style={{ gap: 10, alignItems: "center", textAlign: "center", padding: "20px 8px" }}>
+            <strong>Nenhuma palavra encontrada</strong><p className="mu">Tente outra palavra ou limpe a busca.</p>
+          </div>
+        ) : (
+          <ul className="cm-list" style={{ listStyle: "none", padding: 0, margin: 0 }}>
+            {list.map((c) => (
+              <li key={c.id} className="cm-row" role="button" tabIndex={0} aria-label={"Ver a palavra: " + c.front}
+                onClick={(e) => { if (!(e.target as Element).closest(".more, .menu, .spk")) peekOf(c); }}
+                onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); peekOf(c); } }}>
+                <div className="tx">
+                  <span className="fr">{c.front}</span>
+                  <span className="me"><span className="en-mean">{c.back}</span><span className="badge">{c.origin === "manual" ? "Manual" : "Do texto"}</span><span>{dueText(c)}</span></span>
+                </div>
+                <SpeakEn text={c.front} small label={"Ouvir " + c.front} />
+                <Dots label={"Ações de " + c.front} items={[
+                  { label: "Editar palavra...", onClick: () => setEditor({ card: c }) },
+                  { label: "Apagar palavra...", danger: true, onClick: () => setDelW(c) },
+                ]} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {head}
+      {tabs}
+      {body}
+      {add && <AddText onClose={() => setAdd(false)} onDone={(msg) => { setAdd(false); say(msg); load(); }} />}
+      {editor && (
+        <Editor en card={editor.card} onClose={() => setEditor(null)}
+          onSaved={(c, again) => {
+            setWords((ws) => ws && (editor.card ? ws.map((x) => (x.id === c.id ? c : x)) : [c, ...ws]));
+            say(editor.card ? "Palavra salva" : "Palavra criada");
+            if (!again) setEditor(null);
+          }} />
+      )}
+      {peek && <PreviewDialog d={peek.d} onClose={() => setPeek(null)} onEdit={() => { const c = peek.card; setPeek(null); setEditor({ card: c }); }} />}
+      {delW && (
+        <Confirm title="Apagar esta palavra?" cta="Apagar palavra" busy={busy} note="Não dá para desfazer."
+          body={<><p className="cm-q">“{delW.front}”</p><p style={{ marginTop: 8 }}>Você perde a palavra e o progresso de revisão dela ({plural(delW.reps, "revisão", "revisões")}). Os textos não mudam.</p></>}
+          onCancel={() => setDelW(null)}
+          onConfirm={async () => {
+            setBusy(true);
+            try { await api.cardDelete(delW.id); setWords((ws) => ws && ws.filter((x) => x.id !== delW.id)); say("Palavra apagada"); } catch (e) { say("Não deu para apagar: " + (e as Error).message); } finally { setBusy(false); setDelW(null); }
+          }} />
+      )}
+      {delT && (
+        <Confirm title="Tirar este texto do Inglês?" cta="Tirar do Inglês" busy={busy} note="Não dá para desfazer."
+          body={<><p className="cm-q">“{delT.title}”</p><p style={{ marginTop: 8 }}>Você perde onde parou e as traduções deste texto. As palavras que você guardou continuam em Palavras{delT.kind === "fonte" ? ", e a fonte continua na matéria" : ""}.</p></>}
+          onCancel={() => setDelT(null)}
+          onConfirm={async () => {
+            setBusy(true);
+            try { await api.enDelete(delT.id); setTexts((ts) => ts && ts.filter((x) => x.id !== delT.id)); say("Texto tirado do Inglês"); } catch (e) { say("Não deu para tirar: " + (e as Error).message); } finally { setBusy(false); setDelT(null); }
+          }} />
+      )}
+      {ren && <Rename t={ren} onClose={() => setRen(null)} onDone={(t) => { setTexts((ts) => ts && ts.map((x) => (x.id === t.id ? t : x))); setRen(null); say("Nome salvo"); }} />}
+      {toast && <div className="cm-toast" role="status">{toast}</div>}
+    </>
+  );
+}
+
+function useEsc(fn: () => void, off = false) {
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => { if (e.key === "Escape" && !off) fn(); };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  });
+}
+
+function Rename({ t, onClose, onDone }: { t: EnText; onClose: () => void; onDone: (t: EnText) => void }) {
+  const [v, setV] = useState(t.title);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEsc(onClose, busy);
+  const save = async () => {
+    if (!v.trim()) return;
+    setBusy(true); setErr("");
+    try { onDone(await api.enPatch(t.id, { title: v.trim() })); } catch (e) { setErr((e as Error).message); setBusy(false); }
+  };
+  return (
+    <div className="overlay" onClick={() => !busy && onClose()}>
+      <div className="dialog cm-dlg panel stack" role="dialog" aria-modal="true" aria-labelledby="enr-t" onClick={(e) => e.stopPropagation()}>
+        <h2 id="enr-t">Renomear texto</h2>
+        <label className="cm-lbl"><span>Nome</span><input className="field" autoFocus value={v} maxLength={255} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") save(); }} /></label>
+        {err && <p className="err" role="alert">{err}</p>}
+        <div className="cm-btns"><button className="btn2" onClick={onClose} disabled={busy}>Cancelar</button><button className="btn" disabled={busy || !v.trim()} onClick={save}>{busy ? "Salvando..." : "Salvar"}</button></div>
+      </div>
+    </div>
+  );
+}
+
+type Mode = "colar" | "pdf" | "fonte";
+
+function AddText({ onClose, onDone }: { onClose: () => void; onDone: (msg: string) => void }) {
+  const [mode, setMode] = useState<Mode>("colar");
+  const [step, setStep] = useState<"pick" | "form">("pick");
+  const [title, setTitle] = useState("");
+  const [text, setText] = useState("");
+  const [pdf, setPdf] = useState<EnPdf | null>(null);
+  const [reading, setReading] = useState(false);
+  const [org, setOrg] = useState<EnOrg | null>(null);
+  const [orgBusy, setOrgBusy] = useState(false);
+  const [orgFail, setOrgFail] = useState<Fail | null>(null);
+  const [groups, setGroups] = useState<EnSourceGroup[] | null>(null);
+  const [pick, setPick] = useState<number[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const fileIn = useRef<HTMLInputElement>(null);
+  useEsc(onClose, busy || reading || orgBusy);
+
+  const choose = (m: Mode) => {
+    setErr(""); setMode(m);
+    if (m === "pdf") { fileIn.current?.click(); return; }
+    if (m === "fonte") {
+      setStep("form"); setGroups(null);
+      api.enSources().then((g) => { setGroups(g); setPick([]); }).catch((e) => setErr(e.message));
+      return;
+    }
+    setStep("form");
+  };
+  const onFile = async (f: File | undefined) => {
+    if (!f) return;
+    setMode("pdf"); setStep("form"); setReading(true); setErr(""); setPdf(null); setOrg(null); setOrgFail(null);
+    try { const r = await api.enParsePdf(f); setPdf(r); setTitle(r.title); } catch (e) { setErr((e as Error).message); } finally { setReading(false); }
+  };
+  const runOrg = async () => {
+    if (!pdf) return;
+    setOrgBusy(true); setOrgFail(null);
+    try { setOrg(await api.enOrganize(pdf.text)); } catch (e) { setOrgFail(toFail(e)); } finally { setOrgBusy(false); }
+  };
+  const create = async () => {
+    setBusy(true); setErr("");
+    try {
+      if (mode === "fonte") {
+        const r = await api.enFromSources(pick);
+        onDone(r.length === 1 ? "Texto adicionado" : `${r.length} textos adicionados`);
+      } else {
+        const r = await api.enCreate(title.trim(), mode === "pdf" ? pdf!.text : text, mode === "pdf" ? "pdf" : "colado", mode === "pdf" && org ? org.pairs : undefined);
+        onDone(r.found ? `Texto adicionado · tradução encontrada em ${plural(r.found, "frase", "frases")}` : "Texto adicionado");
+      }
+    } catch (e) { setErr((e as Error).message); setBusy(false); }
+  };
+  const can = mode === "fonte" ? pick.length > 0 : mode === "pdf" ? !!pdf && !!title.trim() && !orgBusy : text.trim().length > 0;
+
+  const opt = (m: Mode, ic: string, t: string, sub: string) => (
+    <button type="button" className={"en-opt" + (step === "form" && mode === m ? " on" : "")} onClick={() => choose(m)}>
+      <Ico d={ic} s={20} /><span><b>{t}</b><br /><span className="mu">{sub}</span></span>
+    </button>
+  );
+
+  return (
+    <div className="overlay" onClick={() => !busy && !reading && onClose()}>
+      <div className="dialog cm-dlg panel stack" role="dialog" aria-modal="true" aria-labelledby="ena-t" onClick={(e) => e.stopPropagation()}>
+        <h2 id="ena-t">Adicionar texto</h2>
+        <input ref={fileIn} type="file" accept="application/pdf,.pdf" hidden onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }} />
+        {(step === "pick" || mode === "colar") && (
+          <div className="stack" style={{ gap: 8 }}>
+            {opt("colar", PASTE, "Colar texto", "Cole um texto em inglês")}
+            {opt("pdf", IC.fon, "Enviar PDF", "O texto do PDF vira frases")}
+            {opt("fonte", FOLD, "Usar fonte de uma matéria", "Sem copiar: a fonte continua na matéria")}
+          </div>
+        )}
+        {step === "form" && mode === "colar" && (
+          <>
+            <label className="cm-lbl"><span>Título</span><input className="field" value={title} maxLength={255} placeholder="Ex.: The Little Prince, cap. 1" onChange={(e) => setTitle(e.target.value)} /></label>
+            <label className="cm-lbl"><span>Texto</span><textarea className="field en-ta" rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder="Cole aqui o texto em inglês. Se vier com a tradução linha a linha, ela é usada." /></label>
+          </>
+        )}
+        {step === "form" && mode === "pdf" && (
+          reading ? (
+            <div className="en-file" aria-busy="true"><span className="spin" style={{ display: "inline-flex" }}><Ico d="M12 3a9 9 0 1 0 9 9" s={18} /></span><span>Lendo o PDF...</span></div>
+          ) : pdf ? (
+            <>
+              <div className="en-file"><Ico d={IC.fon} s={18} /><span><b>{pdf.file}</b><br /><span className="mu">{plural(pdf.pages, "página", "páginas")}</span></span><button className="more" aria-label="Trocar arquivo" disabled={orgBusy} onClick={() => fileIn.current?.click()}><Ico d={IC.x} s={16} /></button></div>
+              {orgBusy ? (
+                <>
+                  <div className="en-file" aria-busy="true"><span className="spin" style={{ display: "inline-flex" }}><Ico d="M12 3a9 9 0 1 0 9 9" s={18} /></span><span><b>A IA está organizando o texto...</b><br /><span className="mu">Juntando cada frase com a tradução do arquivo. Leva alguns segundos.</span></span></div>
+                  <div className="stack" style={{ gap: 6 }}>{[0, 1, 2].map((i) => <div key={i} className="sk" style={{ height: 44 }} />)}</div>
+                </>
+              ) : org ? (
+                <>
+                  <div className="en-found"><Ico d={CHECK} s={16} /><span><b>Organizado pela IA: {plural(org.n, "frase", "frases")}{org.found ? (org.found === org.n ? " com tradução" : `, ${org.found} com tradução`) : ""}</b><br /><span className="mu">Conferido: todas as frases existem no arquivo. Nada foi traduzido pela IA.</span></span></div>
+                  <Preview p={org} />
+                </>
+              ) : (
+                <>
+                  {orgFail && <div className="en-er" role="alert"><Ico d={BAD} s={16} /><div><b>A IA não conseguiu organizar agora.</b><br /><span className="mu">{orgFail.msg} Você pode adicionar como está e tentar de novo depois.</span></div><button className="btn2" onClick={runOrg}>Tentar de novo</button></div>}
+                  {!orgFail && (pdf.suspicious ? (
+                    <div className="en-warn"><Ico d={WARN} s={16} /><span><b>O arquivo parece ter tradução, mas não deu para juntar as frases</b><br /><span className="mu">Sem organizar, ficam {plural(pdf.n, "trecho", "trechos")} sem tradução.</span></span></div>
+                  ) : pdf.found > 0 ? (
+                    <div className="en-found"><Ico d={CHECK} s={16} /><span><b>Organizado: {plural(pdf.n, "frase", "frases")}{pdf.found === pdf.n ? " com tradução" : `, ${pdf.found} com tradução`}</b><br /><span className="mu">A tradução veio do próprio PDF, sem usar a IA.</span></span></div>
+                  ) : (
+                    <div className="en-found"><Ico d={CHECK} s={16} /><span><b>{plural(pdf.n, "frase", "frases")} em inglês</b><br /><span className="mu">O arquivo não traz tradução. Quando você pedir, a IA traduz e guarda.</span></span></div>
+                  ))}
+                  <Preview p={pdf} />
+                  {pdf.suspicious && !orgFail ? orgBtn(runOrg) : !orgFail && <details className="en-det"><summary>Ficou errado?</summary>{orgBtn(runOrg)}</details>}
+                </>
+              )}
+              <label className="cm-lbl"><span>Título</span><input className="field" value={title} maxLength={255} onChange={(e) => setTitle(e.target.value)} /></label>
+            </>
+          ) : (
+            <div className="stack" style={{ gap: 8 }}>
+              {opt("colar", PASTE, "Colar texto", "Cole um texto em inglês")}
+              {opt("pdf", IC.fon, "Enviar PDF", "O texto do PDF vira frases")}
+              {opt("fonte", FOLD, "Usar fonte de uma matéria", "Sem copiar: a fonte continua na matéria")}
+            </div>
+          )
+        )}
+        {step === "form" && mode === "fonte" && (
+          groups === null && !err ? (
+            <div className="stack" style={{ gap: 8 }} aria-busy="true">{[0, 1, 2].map((i) => <div key={i} className="sk" style={{ height: 44 }} />)}</div>
+          ) : groups && groups.length === 0 ? (
+            <p className="mu" style={{ lineHeight: 1.5 }}>Você ainda não tem fontes em matérias. Cole o texto ou envie um PDF.</p>
+          ) : groups && (
+            <>
+              <p className="mu" style={{ fontSize: 13.5, margin: 0 }}>Escolha as fontes. Elas continuam na matéria, e o Inglês só lê o texto delas.</p>
+              <div className="stack en-srcs" style={{ gap: 6 }}>
+                {groups.map((g) => (
+                  <div key={g.materia} className="stack" style={{ gap: 6 }}>
+                    <span className="mono">{g.materia.toUpperCase()}</span>
+                    {g.sources.map((s) => (
+                      <label key={s.id} className={"en-chk" + (s.used ? " dis" : "")}>
+                        <input type="checkbox" disabled={s.used} checked={s.used || pick.includes(s.id)} onChange={(e) => setPick((p) => (e.target.checked ? [...p, s.id] : p.filter((x) => x !== s.id)))} />
+                        <span>{s.title}</span><span className="mu">{s.used ? "já no Inglês" : s.english ? "" : "parece português"}</span>
+                      </label>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </>
+          )
+        )}
+        {err && <p className="err" role="alert">{err}</p>}
+        <div className="cm-btns">
+          {step === "form" && mode !== "colar" ? <button className="btn2" onClick={() => { setStep("pick"); setErr(""); }} disabled={busy}>Voltar</button> : <button className="btn2" onClick={onClose} disabled={busy}>Cancelar</button>}
+          {step === "form" && <button className="btn" disabled={!can || busy || reading} onClick={create}>{busy ? "Adicionando..." : mode === "fonte" && pick.length > 1 ? `Adicionar ${pick.length} textos` : mode === "fonte" && pick.length === 1 ? "Adicionar 1 texto" : "Adicionar"}</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const SPARK = "M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z";
+const WARN = "M12 3l9.5 17h-19z M12 10v4 M12 17v.01";
+const BAD = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 8v5 M12 16v.01";
+
+function orgBtn(onClick: () => void) {
+  return (
+    <button type="button" className="en-orgb" onClick={onClick}>
+      <Ico d={SPARK} s={16} /><span><b>Organizar com IA</b><br /><span className="mu">A IA só junta cada frase em inglês com a tradução que está no arquivo. Não traduz. Usa 1 chamada.</span></span>
+    </button>
+  );
+}
+
+/** Prévia: as primeiras frases como vão ficar. */
+function Preview({ p }: { p: EnPreview }) {
+  if (!p.preview.length) return null;
+  const rest = p.n - p.preview.length;
+  return (
+    <div className="en-pv">
+      <span className="mono">COMO VAI FICAR</span>
+      <ol>
+        {p.preview.map((x, i) => <li key={i}><span className="e" lang="en">{x.en}</span>{x.pt ? <span className="p">{x.pt}</span> : <span className="p no">sem tradução</span>}</li>)}
+      </ol>
+      {rest > 0 && <span className="mu more">+ {plural(rest, "frase", "frases")}</span>}
+    </div>
+  );
+}

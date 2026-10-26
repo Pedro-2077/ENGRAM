@@ -7,7 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from . import ai, schemas
+from . import ai, rich, schemas
+from . import media as media_mod
 from .config import settings
 from .db import get_db
 from .models import Attempt, Essay, Exam, EssayAttempt, Flashcard, Materia, PesquisaMsg, Question, Source, TutorMsg, User
@@ -351,14 +352,29 @@ def materia_cards(mid: int, db: Session = Depends(get_db), user: User = Depends(
     return [_card_out(c, m.name) for c in rows]
 
 
+def _side(text: str | None, html: str | None) -> tuple[str, str]:
+    """(texto puro, html). Com html, o texto puro sai dele; sem html, vale o texto."""
+    if html is not None:
+        h, p = rich.clean(html)
+        return p[:4000], h
+    return _card_clean(text, 4000), ""
+
+
+def _has(text: str, media: dict, side: str) -> bool:
+    return bool(text) or bool(media.get("img_" + side)) or bool(media.get("aud_" + side))
+
+
 @router.post("/materias/{mid}/cards", response_model=schemas.CardOut)
 def card_create(mid: int, body: schemas.CardIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
     m = _own_materia(db, user, mid)
-    front, back = _card_clean(body.front, 4000), _card_clean(body.back, 4000)
-    if not front or not back:
+    front, fh = _side(body.front, body.front_html)
+    back, bh = _side(body.back, body.back_html)
+    md = media_mod.check(db, user, body.media or {})
+    if not _has(front, md, "f") or not _has(back, md, "b"):
         raise HTTPException(422, "Preencha a frente e o verso do cartão.")
     c = Flashcard(user_id=user.id, materia_id=mid, source_id=None, origin="manual", topic=_card_clean(body.topic, 255),
-                  front=front, back=back, src_json=json.dumps(_valid_src(db, user, mid, body.src)))
+                  front=front, back=back, front_html=fh, back_html=bh, media_json=json.dumps(md),
+                  src_json=json.dumps(_valid_src(db, user, mid, body.src)))
     db.add(c)
     db.commit()
     db.refresh(c)
@@ -376,11 +392,16 @@ def _own_card(db: Session, user: User, cid: int) -> Flashcard:
 def card_edit(cid: int, body: schemas.CardPatch, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Edita o texto; o progresso de revisão (data, intervalo, acertos) continua igual."""
     c = _own_card(db, user, cid)
-    if body.front is not None:
-        c.front = _card_clean(body.front, 4000)
-    if body.back is not None:
-        c.back = _card_clean(body.back, 4000)
-    if not c.front or not c.back:
+    if body.front is not None or body.front_html is not None:
+        c.front, c.front_html = _side(body.front, body.front_html)
+    if body.back is not None or body.back_html is not None:
+        c.back, c.back_html = _side(body.back, body.back_html)
+    old = set(json.loads(c.media_json or "{}").values())
+    md = json.loads(c.media_json or "{}")
+    if body.media is not None:
+        md = media_mod.check(db, user, body.media)
+        c.media_json = json.dumps(md)
+    if not _has(c.front, md, "f") or not _has(c.back, md, "b"):
         raise HTTPException(422, "Preencha a frente e o verso do cartão.")
     if body.topic is not None:
         c.topic = _card_clean(body.topic, 255)
@@ -388,6 +409,7 @@ def card_edit(cid: int, body: schemas.CardPatch, db: Session = Depends(get_db), 
         c.src_json = json.dumps(_valid_src(db, user, c.materia_id, body.src))
     db.commit()
     db.refresh(c)
+    media_mod.drop_unused(db, old - set(md.values()))
     from .routes import _card_title
     return _card_out(c, _card_title(db, c))
 
@@ -395,8 +417,10 @@ def card_edit(cid: int, body: schemas.CardPatch, db: Session = Depends(get_db), 
 @router.delete("/cards/{cid}")
 def card_delete(cid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     c = _own_card(db, user, cid)
+    old = set(json.loads(c.media_json or "{}").values())
     db.delete(c)
     db.commit()
+    media_mod.drop_unused(db, old)
     return {"ok": True}
 
 

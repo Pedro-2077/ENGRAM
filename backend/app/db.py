@@ -34,7 +34,8 @@ def migrate() -> None:
                   ("tfa_backup_json", "TEXT NOT NULL DEFAULT '[]'"), ("deleted_at", "TIMESTAMP WITH TIME ZONE" if pg else "DATETIME")],
         "sources": [("organized_json", "TEXT NOT NULL DEFAULT ''"), ("materia_id", "INTEGER" + ref % "SET NULL"), ("selected", f"BOOLEAN NOT NULL DEFAULT {true_}")],
         "flashcards": [("materia_id", "INTEGER" + ref % "CASCADE"), ("src_json", "TEXT NOT NULL DEFAULT '[]'"),
-                       ("origin", "VARCHAR(10) NOT NULL DEFAULT 'ia'")],
+                       ("front_html", "TEXT NOT NULL DEFAULT ''"), ("back_html", "TEXT NOT NULL DEFAULT ''"), ("media_json", "TEXT NOT NULL DEFAULT '{}'"),
+                       ("origin", "VARCHAR(10) NOT NULL DEFAULT 'ia'"), ("deck", "VARCHAR(4) NOT NULL DEFAULT ''")],
         "questions": [("materia_id", "INTEGER" + ref % "CASCADE"), ("kind", "VARCHAR(10) NOT NULL DEFAULT 'pratica'"),
                       ("src_json", "TEXT NOT NULL DEFAULT '[]'"), ("cite", "TEXT NOT NULL DEFAULT ''"),
                       ("origin", "VARCHAR(10) NOT NULL DEFAULT 'ia'")],
@@ -42,6 +43,10 @@ def migrate() -> None:
                    ("src_json", "TEXT NOT NULL DEFAULT '{}'"),
                    ("origin", "VARCHAR(10) NOT NULL DEFAULT 'ia'")],
     }
+    if insp.has_table("en_texts"):
+        adds["en_texts"] = [("undo_json", "TEXT NOT NULL DEFAULT ''")]
+    if insp.has_table("en_sentences"):
+        adds["en_sentences"] = [("aud", "VARCHAR(32) NOT NULL DEFAULT ''"), ("map_json", "TEXT NOT NULL DEFAULT '{}'")]
     with engine.begin() as cx:
         for table, cols in adds.items():
             have = {c["name"] for c in insp.get_columns(table)}

@@ -1,23 +1,34 @@
 import { useEffect, useState } from "react";
-import { api, Materia, Stats } from "../api";
+import { api, EnSummary, Materia, Stats } from "../api";
 import { go } from "../router";
-import { plural } from "../components";
+import { Ico, plural } from "../components";
+import { LANG } from "./Ingles";
 
 export function Today() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [mats, setMats] = useState<Materia[]>([]);
   const [err, setErr] = useState("");
+  const [en, setEn] = useState<EnSummary | null>(null);
 
   useEffect(() => {
     Promise.all([api.stats(), api.materias()])
       .then(([s, m]) => { setStats(s); setMats(m); })
       .catch((e) => setErr(e.message));
+    api.enSummary().then(setEn).catch(() => {});
+    // cartões que venceram depois (ex.: um "Errei" de 10 min) aparecem sem precisar sair da tela
+    const h = window.setInterval(() => {
+      if (document.hidden) return;
+      Promise.all([api.stats(), api.materias()]).then(([s, m]) => { setStats(s); setMats(m); }).catch(() => {});
+      api.enSummary().then(setEn).catch(() => {});
+    }, 60000);
+    return () => window.clearInterval(h);
   }, []);
 
   if (err) return <p className="err" role="alert">{err}</p>;
   if (!stats) return <p className="mu">Carregando...</p>;
 
-  const empty = stats.sources === 0;
+  const hasEn = !!en && (en.texts > 0 || en.words > 0);
+  const empty = stats.sources === 0 && !hasEn;
   return (
     <>
       <div>
@@ -47,10 +58,10 @@ export function Today() {
           </div>
           <div className="stack">
             <div>
-              <p className="mono">SUAS MATÉRIAS</p>
+              <p className="mono">{hasEn ? "MATÉRIAS E INGLÊS" : "SUAS MATÉRIAS"}</p>
               <p className="mu" style={{ fontSize: 13, marginTop: 4 }}>Toque numa matéria para abrir o Tutor e o Estúdio. &ldquo;Revisar&rdquo; vai direto aos cartões que vencem.</p>
             </div>
-            {mats.length === 0 && (
+            {mats.length === 0 && !hasEn && (
               <div className="panel stack" style={{ gap: 10 }}>
                 <p className="mu" style={{ lineHeight: 1.55 }}>Você ainda não tem matérias. Crie uma e organize suas fontes nela para usar o Tutor, o resumo, os cartões e a prova.</p>
                 <div><button className="btn" onClick={() => go("/materias")}>Ir para Matérias</button></div>
@@ -67,6 +78,17 @@ export function Today() {
                 </span>
               </div>
             ))}
+            {hasEn && en && (
+              <div className="item-link en-hrow" role="link" tabIndex={0} onClick={() => go("/ingles")} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go("/ingles"); } }}>
+                <span style={{ minWidth: 0, flex: 1 }}><strong><Ico d={LANG} s={16} />Inglês</strong><br /><span className="mu" style={{ fontSize: 13 }}>{plural(en.texts, "texto", "textos")} · {plural(en.words, "palavra", "palavras")}</span></span>
+                <span style={{ display: "flex", alignItems: "center", gap: 10, flex: "0 0 auto", whiteSpace: "nowrap" }}>
+                  {en.due > 0
+                    ? <button className="btn2" style={{ minHeight: 36, padding: "0 12px", fontSize: 13 }} onClick={(e) => { e.stopPropagation(); go("/estudar/en"); }}>Revisar {en.due}</button>
+                    : en.words > 0 ? <span className="badge ok">em dia</span> : null}
+                  <span className="mu" aria-hidden="true" style={{ fontSize: 20, lineHeight: 1 }}>›</span>
+                </span>
+              </div>
+            )}
           </div>
         </>
       )}

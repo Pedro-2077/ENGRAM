@@ -1,3 +1,7 @@
+import { RichField, SideMedia } from "../cards/RichField";
+import { PreviewData, PreviewDialog, PreviewFace } from "../cards/Preview";
+import { Dropdown } from "../cards/Dropdown";
+import { cardHtml, htmlToText } from "../cards/rich";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AiUsed, api, Card, MateriaDetail } from "../api";
 import { Fail, toFail } from "../aiError";
@@ -7,9 +11,12 @@ import { Choose, QtyPicker, Qty, qtyCount } from "./ManageKit";
 
 type Filter = "todos" | "ia" | "meus";
 
-function dueText(c: Card): string {
+/** Data do servidor em milissegundos (sem fuso = UTC). */
+export const dueMs = (iso: string) => new Date(/Z$|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + "Z").getTime();
+
+export function dueText(c: Card): string {
   if (c.reps === 0) return "Novo";
-  const d = new Date(c.due).getTime() - Date.now();
+  const d = dueMs(c.due) - Date.now();
   if (d <= 0) return "Vence hoje";
   const days = Math.ceil(d / 86400000);
   return days <= 1 ? "Vence amanhã" : `Vence em ${days} dias`;
@@ -26,6 +33,7 @@ export function CartoesTool({ m, onExit }: { m: MateriaDetail; onExit: () => voi
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("todos");
   const [editor, setEditor] = useState<{ card: Card | null } | null>(null);
+  const [peek, setPeek] = useState<{ card: Card; d: PreviewData } | null>(null);
   const [del, setDel] = useState<Card | null>(null);
   const [delBusy, setDelBusy] = useState(false);
   const [choose, setChoose] = useState(false);
@@ -87,6 +95,7 @@ export function CartoesTool({ m, onExit }: { m: MateriaDetail; onExit: () => voi
 
   const dialogs = (
     <>
+      {peek && <PreviewDialog d={peek.d} onClose={() => setPeek(null)} onEdit={() => { const c = peek.card; setPeek(null); setEditor({ card: c }); }} />}
       {editor && (
         <Editor m={m} card={editor.card} onClose={() => setEditor(null)}
           onSaved={(c, again) => {
@@ -192,7 +201,9 @@ export function CartoesTool({ m, onExit }: { m: MateriaDetail; onExit: () => voi
       ) : (
         <ul className="cm-list" style={{ listStyle: "none", padding: 0, margin: 0 }}>
           {list.map((c) => (
-            <li key={c.id} className="cm-row">
+            <li key={c.id} className="cm-row" role="button" tabIndex={0} aria-label={"Ver o cartão: " + c.front.slice(0, 60)}
+              onClick={(e) => { if (!(e.target as Element).closest(".more, .menu")) setPeek({ card: c, d: { topic: c.topic || m.name, fh: cardHtml(c, "f"), bh: cardHtml(c, "b"), media: c.media || {} } }); }}
+              onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); setPeek({ card: c, d: { topic: c.topic || m.name, fh: cardHtml(c, "f"), bh: cardHtml(c, "b"), media: c.media || {} } }); } }}>
               <div className="tx">
                 <span className="fr">{c.front}</span>
                 <span className="me">
@@ -214,57 +225,88 @@ export function CartoesTool({ m, onExit }: { m: MateriaDetail; onExit: () => voi
   );
 }
 
-function Editor({ m, card, onClose, onSaved }: { m: MateriaDetail; card: Card | null; onClose: () => void; onSaved: (c: Card, again: boolean) => void }) {
-  const [front, setFront] = useState(card?.front ?? "");
-  const [back, setBack] = useState(card?.back ?? "");
+/** Editor de cartão. Com `en`, é o mesmo editor para as Palavras do Inglês (Palavra / Significado / frase de exemplo). */
+export function Editor({ m, en, card, onClose, onSaved }: { m?: MateriaDetail; en?: boolean; card: Card | null; onClose: () => void; onSaved: (c: Card, again: boolean) => void }) {
+  const init = () => ({
+    fh: card ? cardHtml(card, "f") : "", bh: card ? cardHtml(card, "b") : "",
+    fm: { img: card?.media?.img_f, aud: card?.media?.aud_f } as SideMedia, bm: { img: card?.media?.img_b, aud: card?.media?.aud_b } as SideMedia,
+  });
+  const [v, setV] = useState(init);
+  const [gen, setGen] = useState(0);
   const [topic, setTopic] = useState(card?.topic ?? "");
   const [src, setSrc] = useState<number>(card?.src?.[0] ?? 0);
   const [busy, setBusy] = useState(false);
+  const [fBusy, setFBusy] = useState(false);
+  const [bBusy, setBBusy] = useState(false);
   const [err, setErr] = useState("");
-  const fRef = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { fRef.current?.focus(); }, []);
+  const [pv, setPv] = useState<PreviewData | null>(null);
   useEffect(() => {
-    const h = (ev: KeyboardEvent) => { if (ev.key === "Escape" && !busy) onClose(); };
+    const h = (ev: KeyboardEvent) => { if (ev.key === "Escape" && !busy && !document.querySelector(".lbx")) { if (pv) setPv(null); else onClose(); } };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   });
-  const ok = front.trim().length > 0 && back.trim().length > 0;
+  const has = (h: string, md: SideMedia) => !!htmlToText(h) || !!md.img || !!md.aud;
+  const ok = has(v.fh, v.fm) && has(v.bh, v.bm) && !fBusy && !bBusy;
+
+  const openPv = () => {
+    const media: PreviewData["media"] = {};
+    if (v.fm.img) media.img_f = v.fm.img; if (v.fm.aud) media.aud_f = v.fm.aud;
+    if (v.bm.img) media.img_b = v.bm.img; if (v.bm.aud) media.aud_b = v.bm.aud;
+    setPv({ topic: en ? "Inglês" : topic.trim() || m?.name || "", fh: v.fh, bh: v.bh, media });
+  };
 
   async function save(again: boolean) {
     if (!ok || busy) return;
     setBusy(true); setErr("");
-    const body = { front: front.trim(), back: back.trim(), topic: topic.trim(), src: src ? [src] : [] };
+    const media: Record<string, string> = {};
+    if (v.fm.img) media.img_f = v.fm.img.id; if (v.fm.aud) media.aud_f = v.fm.aud.id;
+    if (v.bm.img) media.img_b = v.bm.img.id; if (v.bm.aud) media.aud_b = v.bm.aud.id;
+    const body = { front_html: v.fh, back_html: v.bh, topic: topic.trim(), src: src ? [src] : [], media };
     try {
-      const c = card ? await api.cardEdit(card.id, body) : await api.cardCreate(m.id, body);
+      const c = card ? await api.cardEdit(card.id, body) : en ? await api.enWordCreate(body) : await api.cardCreate(m!.id, body);
       onSaved(c, again);
-      if (again) { setFront(""); setBack(""); setTopic(""); fRef.current?.focus(); }
+      if (again) { setV({ fh: "", bh: "", fm: {}, bm: {} }); setTopic(""); setGen((g) => g + 1); setPv(null); }
     } catch (e) { setErr((e as Error).message || "Não deu para salvar."); } finally { setBusy(false); }
   }
 
   return (
     <div className="overlay" onClick={() => !busy && onClose()}>
-      <div className="dialog cm-dlg panel stack" role="dialog" aria-modal="true" aria-labelledby="ced-t" onClick={(e) => e.stopPropagation()}>
-        <h2 id="ced-t">{card ? "Editar cartão" : "Novo cartão"}</h2>
-        <label className="cm-lbl"><span>Frente</span><textarea ref={fRef} className="field" value={front} maxLength={4000} onChange={(e) => setFront(e.target.value)} placeholder="A pergunta" /></label>
-        <label className="cm-lbl"><span>Verso</span><textarea className="field" value={back} maxLength={4000} onChange={(e) => setBack(e.target.value)} placeholder="A resposta" /></label>
-        <label className="cm-lbl"><span>Assunto <span className="cm-opt">(opcional)</span></span><input className="field" value={topic} maxLength={255} onChange={(e) => setTopic(e.target.value)} /></label>
-        <label className="cm-lbl"><span>Fonte <span className="cm-opt">(opcional)</span></span>
-          <select className="field" value={src} onChange={(e) => setSrc(Number(e.target.value))}>
-            <option value={0}>Nenhuma</option>
-            {m.sources.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
-          </select>
-        </label>
-        <p className="mu" style={{ fontSize: 13 }}>{card ? "Editar não zera o progresso de revisão. " : ""}Sem fonte, o cartão aparece sempre.</p>
+      <div className="dialog cm-dlg panel stack ed2" role="dialog" aria-modal="true" aria-labelledby="ced-t" onClick={(e) => e.stopPropagation()}>
+        {pv ? (
+          <>
+            <div className="dh"><div className="pvh"><h2 id="ced-t">Pré-visualização</h2><span className="mono">COMO APARECE NA REVISÃO</span></div></div>
+            <div className="db"><PreviewFace d={pv} />
+            {err && <p className="err" role="alert">{err}</p>}</div>
+            <div className="df"><div className="cm-btns">
+              <button className="btn2" onClick={() => setPv(null)} disabled={busy}>Voltar a editar</button>
+              <button className="btn" disabled={!ok || busy} onClick={() => save(false)}>{busy ? "Salvando..." : "Salvar"}</button>
+            </div></div>
+          </>
+        ) : (<>
+        <div className="dh"><h2 id="ced-t">{en ? (card ? "Editar palavra" : "Nova palavra") : card ? "Editar cartão" : "Novo cartão"}</h2></div>
+        <div className="db">
+        <RichField key={"f" + gen} label={en ? "Palavra" : "Frente"} placeholder={en ? "A palavra ou expressão em inglês" : "A pergunta"} autoFocus html={v.fh} onHtml={(fh) => setV((x) => ({ ...x, fh }))} media={v.fm} onMedia={(fm) => setV((x) => ({ ...x, fm }))} onBusy={setFBusy} />
+        <RichField key={"b" + gen} label={en ? "Significado" : "Verso"} placeholder={en ? "O significado em português" : "A resposta"} html={v.bh} onHtml={(bh) => setV((x) => ({ ...x, bh }))} media={v.bm} onMedia={(bm) => setV((x) => ({ ...x, bm }))} onBusy={setBBusy} />
+        <label className="cm-lbl"><span>{en ? "Frase de exemplo" : "Assunto"} <span className="cm-opt">(opcional)</span></span><input className="field" value={topic} maxLength={255} placeholder={en ? "Uma frase em inglês com a palavra" : undefined} onChange={(e) => setTopic(e.target.value)} /></label>
+        {!en && m && <><div className="cm-lbl"><span>Fonte <span className="cm-opt">(opcional)</span></span>
+          <Dropdown label="Fonte do cartão" value={src} onChange={setSrc} options={[{ value: 0, label: "Nenhuma", sub: "O cartão aparece sempre" }, ...m.sources.map((s) => ({ value: s.id, label: s.title, sub: "Aparece quando esta fonte estiver marcada" }))]} />
+        </div>
+        <p className="mu" style={{ fontSize: 13 }}>{card ? "Editar não zera o progresso de revisão. " : ""}Sem fonte, o cartão aparece sempre.</p></>}
+        {en && card && <p className="mu" style={{ fontSize: 13 }}>Editar não zera o progresso de revisão.</p>}
         {err && <p className="err" role="alert">{err}</p>}
-        <div className="cm-btns">
+        </div>
+        <div className="df"><div className="cm-btns">
+          <button className="btn2 pvb" onClick={openPv} disabled={busy || fBusy || bBusy}><Ico d={EYE} s={16} />Pré-visualizar</button>
           <button className="btn2" onClick={onClose} disabled={busy}>Cancelar</button>
           {!card && <button className="btn2" disabled={!ok || busy} onClick={() => save(true)}>Salvar e criar outro</button>}
           <button className="btn" disabled={!ok || busy} onClick={() => save(false)}>{busy ? "Salvando..." : "Salvar"}</button>
-        </div>
+        </div></div>
+        </>)}
       </div>
     </div>
   );
 }
+const EYE = "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z";
 
 function AiDialog({ mid, sources, existing, onClose, onDone }: { mid: number; sources: number; existing: number; onClose: () => void; onDone: (n: number, used: AiUsed | null) => void }) {
   const [qty, setQty] = useState<Qty>(10);

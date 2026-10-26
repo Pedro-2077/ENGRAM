@@ -34,7 +34,13 @@ const MIN_W = 280;
 function loadLayout(): Layout {
   try {
     const j = JSON.parse(localStorage.getItem(LK) || "null");
-    if (j && Array.isArray(j.order) && j.order.length === 3 && j.dock && j.w) return { ...DEF, ...j, dock: { ...DEF.dock, ...j.dock }, w: { ...DEF.w, ...j.w } };
+    const okOrder = j && Array.isArray(j.order) && j.order.length === 3 && (["fontes", "tutor", "estudio"] as const).every((x) => j.order.includes(x));
+    if (okOrder && j.dock && j.w) {
+      const w = { ...DEF.w } as Layout["w"];
+      for (const k of ["tutor", "fontes", "estudio"] as const) { const v = Number(j.w[k]); if (Number.isFinite(v) && v >= 120) w[k] = v; }
+      const dk = (v: unknown, d: Dock) => (v === "pin" || v === "open" || v === "closed" ? v : d);
+      return { order: j.order, dock: { fontes: dk(j.dock.fontes, DEF.dock.fontes), estudio: dk(j.dock.estudio, DEF.dock.estudio) }, w };
+    }
   } catch { /* sem storage */ }
   return JSON.parse(JSON.stringify(DEF));
 }
@@ -98,7 +104,7 @@ export function Materia({ id, tool: toolProp, fonte }: { id: number; tool?: Mate
       const c = (e.target as Element).closest?.("[data-col]") as HTMLElement | null;
       if (c && dragId && c.dataset.col !== dragId) {
         e.preventDefault();
-        setL((cur) => { const o = [...cur.order] as Id[]; const a = o.indexOf(dragId as Id), b = o.indexOf(c.dataset.col as Id); [o[a], o[b]] = [o[b], o[a]]; const n = { ...cur, order: o }; try { localStorage.setItem(LK, JSON.stringify(n)); } catch { /* */ } return n; });
+        setL((cur) => { const o = [...cur.order] as Id[]; const a = o.indexOf(dragId as Id), b = o.indexOf(c.dataset.col as Id); if (a < 0 || b < 0) return cur; [o[a], o[b]] = [o[b], o[a]]; const n = { ...cur, order: o }; try { localStorage.setItem(LK, JSON.stringify(n)); } catch { /* */ } return n; });
       }
       dragId = null; clr();
     };
@@ -160,7 +166,7 @@ export function Materia({ id, tool: toolProp, fonte }: { id: number; tool?: Mate
   const move = (idv: Id, d: number) => {
     const cols = pinnedAll; const i = cols.indexOf(idv); const j = i + d;
     if (j < 0 || j >= cols.length) return;
-    const o = [...L.order]; const a = o.indexOf(cols[i]), b = o.indexOf(cols[j]); [o[a], o[b]] = [o[b], o[a]];
+    const o = [...L.order]; const a = o.indexOf(cols[i]), b = o.indexOf(cols[j]); if (a < 0 || b < 0) return; [o[a], o[b]] = [o[b], o[a]];
     save({ ...L, order: o as Id[] });
   };
   const startResize = (a: Id, b: Id, e: React.PointerEvent) => {
@@ -169,7 +175,8 @@ export function Materia({ id, tool: toolProp, fonte }: { id: number; tool?: Mate
     const wa = ea.getBoundingClientRect().width, wb = eb.getBoundingClientRect().width, x0 = e.clientX;
     const target = e.currentTarget as HTMLElement; target.classList.add("drag");
     let na = wa, nb = wb;
-    const mv = (ev: PointerEvent) => { const dx = Math.max(MIN_W - wa, Math.min(wb - MIN_W, ev.clientX - x0)); na = wa + dx; nb = wb - dx; ea.style.flex = na + " 1 0"; eb.style.flex = nb + " 1 0"; };
+    const lo = Math.min(MIN_W, (wa + wb) / 3);
+    const mv = (ev: PointerEvent) => { const dx = Math.max(lo - wa, Math.min(wb - lo, ev.clientX - x0)); if (lo - wa > wb - lo) return; na = Math.max(lo, wa + dx); nb = Math.max(lo, wb - dx); ea.style.flex = na + " 1 0"; eb.style.flex = nb + " 1 0"; };
     const up = () => { document.removeEventListener("pointermove", mv); document.removeEventListener("pointerup", up); target.classList.remove("drag"); save({ ...L, w: { ...L.w, [a]: na, [b]: nb } }); };
     document.addEventListener("pointermove", mv); document.addEventListener("pointerup", up);
   };

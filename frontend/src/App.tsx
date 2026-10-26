@@ -16,6 +16,9 @@ import { Essays } from "./pages/Essays";
 import { Research } from "./pages/Research";
 import { Exam } from "./pages/Exam";
 import { Notebook } from "./pages/Notebook";
+import { Ingles } from "./pages/Ingles";
+import { InglesTexto } from "./pages/InglesTexto";
+import { InglesEditar } from "./pages/InglesEditar";
 import { AvatarDefs } from "./profile/Avatar";
 import { Excluida } from "./profile/Excluida";
 import { clearMe, reloadMe, useMe } from "./profile/me";
@@ -29,6 +32,7 @@ const icon = {
   escrever: "M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4",
   prova: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2",
   caderno: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h11",
+  ingles: "M4 5h7 M7.5 3v2 M5.5 9c1.5 3 3.5 5 6 6 M10 5c-.5 4-2.8 8-6 10 M13 20l4-9 4 9 M14.5 17h5",
 };
 
 function Ico({ d }: { d: string }) {
@@ -74,14 +78,9 @@ function ThemeMenu({ theme, setTheme, top, onLogout }: { theme: Theme; setTheme:
   );
 }
 
+/** Tema na tela de login: só o ícone no canto (sol/lua), abrindo o mesmo menu do app. */
 function ThemePicker({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => void }) {
-  return (
-    <div className="themes" role="group" aria-label="Tema">
-      {THEMES.map((t) => (
-        <button key={t.id} className={theme === t.id ? "on" : ""} onClick={() => setTheme(t.id)}>{t.label}</button>
-      ))}
-    </div>
-  );
+  return <ThemeMenu theme={theme} setTheme={setTheme} top />;
 }
 
 /** Só carrega o perfil quando há login. */
@@ -102,7 +101,10 @@ export function App() {
   const { me } = useMe2(logged);
   useEffect(() => {
     if (!logged) return;
-    api.stats().then((s) => setBadges({ hoje: s.due_now, caderno: s.notebook_pending })).catch(() => {});
+    const f = () => api.stats().then((s) => setBadges({ hoje: s.due_now, caderno: s.notebook_pending })).catch(() => {});
+    f();
+    const h = window.setInterval(() => { if (!document.hidden) f(); }, 60000);
+    return () => window.clearInterval(h);
   }, [logged, route.name]);
   const setTheme = (t: Theme) => { applyTheme(t); setThemeState(t); };
   const logout = () => { api.logout().catch(() => {}); auth.clear(); clearMe(); setLogged(false); go("/"); };
@@ -110,10 +112,11 @@ export function App() {
   if (!logged) return <><AvatarDefs /><Login onDone={() => setLogged(true)} theme={theme} setTheme={setTheme} ThemePicker={ThemePicker} /></>;
   if (me?.deletion) return <><AvatarDefs /><Excluida purgeAt={me.deletion.purge_at} onLogout={logout} /></>;
 
-  const active = ["materias", "materia", "organizar", "fonte", "pesquisar", "questoes", "escrever", "prova"].includes(route.name) ? "materias" : route.name === "estudar" ? "hoje" : route.name;
+  const active = ["materias", "materia", "organizar", "fonte", "pesquisar", "questoes", "escrever", "prova"].includes(route.name) ? "materias" : route.name === "ingles-texto" || route.name === "ingles-editar" || (route.name === "estudar" && route.deck) ? "ingles" : route.name === "estudar" ? "hoje" : route.name;
   const nav = [
     { id: "hoje", label: "Hoje", path: "/" },
     { id: "materias", label: "Matérias", path: "/materias" },
+    { id: "ingles", label: "Inglês", path: "/ingles" },
     { id: "caderno", label: "Erros", path: "/caderno" },
   ] as const;
 
@@ -147,7 +150,10 @@ export function App() {
             {route.name === "materia" && <Materia id={route.id} tool={route.tool} fonte={route.fonte} />}
             {route.name === "organizar" && <Organizar />}
             {route.name === "fonte" && <SourcePage id={route.id} />}
-            {route.name === "estudar" && <Study key={(route.sourceId ?? 0) + "-" + (route.materiaId ?? 0)} sourceId={route.sourceId} materiaId={route.materiaId} />}
+            {route.name === "estudar" && <Study key={(route.sourceId ?? 0) + "-" + (route.materiaId ?? 0) + (route.deck ?? "")} sourceId={route.sourceId} materiaId={route.materiaId} deck={route.deck} />}
+            {route.name === "ingles" && <Ingles tab={route.tab} />}
+            {route.name === "ingles-texto" && <InglesTexto key={route.id} id={route.id} />}
+            {route.name === "ingles-editar" && <InglesEditar key={route.id} id={route.id} idx={route.idx} />}
             {route.name === "questoes" && <Practice key={route.sourceId ?? 0} sourceId={route.sourceId} />}
             {route.name === "escrever" && <Essays key={route.sourceId ?? 0} sourceId={route.sourceId} />}
             {route.name === "pesquisar" && <Research />}

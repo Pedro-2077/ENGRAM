@@ -160,7 +160,6 @@
 .axdn{position:absolute;inset:0;z-index:2000;background:var(--s1);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;padding:24px}
 .axdn .ck{width:68px;height:68px;border-radius:99px;background:color-mix(in srgb,var(--ac) 16%,transparent);color:var(--act);display:flex;align-items:center;justify-content:center;animation:axpop .5s var(--ez,ease) both}
 @keyframes axpop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
-@media (prefers-reduced-motion:reduce){.ax-card *{transition-duration:.01s!important;transition-delay:0s!important;animation-duration:.01s!important}}
 @media (max-width: 600px) {
 .pqcav.md{width:104px;height:104px}
 .pqcav.lg{width:150px;height:150px}

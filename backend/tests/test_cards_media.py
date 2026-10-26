@@ -1,0 +1,62 @@
+import io
+
+from app import rich
+from app.media import sniff
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+
+def test_rich_clean_keeps_only_allowed():
+    h, p = rich.clean('Oi <b>forte</b> <script>alert(1)</script><mark class="hl-r x">cor</mark> <a href="javascript:x">link</a><img src=x onerror=alert(1)><div>linha</div>')
+    assert "<script" not in h and "onerror" not in h and "<a" not in h and "<img" not in h
+    assert "<b>forte</b>" in h and '<mark class="hl-r">cor</mark>' in h and "<br>" in h
+    assert "alert" not in h and p == "Oi forte cor link linha"
+
+
+def test_sniff():
+    assert sniff(PNG) == "png"
+    assert sniff(b"OggS....") == "ogg"
+    assert sniff(b"<svg>") is None
+
+
+def _mat(client, h):
+    return client.post("/api/materias", json={"name": "M", "description": "", "color": 0, "cover": ""}, headers=h).json()["id"]
+
+
+def test_card_with_rich_text_and_media(client, auth):
+    mid = _mat(client, auth)
+    up = client.post("/api/media", data={"kind": "img"}, files={"file": ("a.png", io.BytesIO(PNG), "image/png")}, headers=auth)
+    assert up.status_code == 200, up.text
+    img = up.json()
+    bad = client.post("/api/media", data={"kind": "img"}, files={"file": ("a.png", io.BytesIO(b"<svg onload=x>"), "image/png")}, headers=auth)
+    assert bad.status_code == 415
+    r = client.post(f"/api/materias/{mid}/cards", json={"front_html": "O que é <b>DW</b>?", "back_html": "<i>Armazém</i>", "media": {"img_b": img["id"]}}, headers=auth)
+    assert r.status_code == 200, r.text
+    c = r.json()
+    assert c["front"] == "O que é DW?" and c["front_html"] == "O que é <b>DW</b>?"
+    assert c["media"]["img_b"]["url"] == img["url"]
+    assert client.get(img["url"]).status_code == 200
+    # só imagem no verso também vale
+    r2 = client.post(f"/api/materias/{mid}/cards", json={"front_html": "Pergunta", "back_html": "", "media": {"img_b": img["id"]}}, headers=auth)
+    assert r2.status_code == 200
+    # tirar a imagem de um cartão não apaga o arquivo enquanto o outro usa
+    e = client.patch(f"/api/cards/{c['id']}", json={"media": {}}, headers=auth)
+    assert e.status_code == 200 and e.json()["media"] == {}
+    assert client.get(img["url"]).status_code == 200
+    client.delete(f"/api/cards/{r2.json()['id']}", headers=auth)
+    assert client.get(img["url"]).status_code == 404
+
+
+def test_media_of_other_user_is_refused(client, auth):
+    mid = _mat(client, auth)
+    other = client.post("/api/auth/register", json={"name": "O", "username": "outra", "email": "o@x.com", "password": "abcdef"}).json()["token"]
+    up = client.post("/api/media", data={"kind": "img"}, files={"file": ("a.png", io.BytesIO(PNG), "image/png")}, headers={"Authorization": "Bearer " + other}).json()
+    r = client.post(f"/api/materias/{mid}/cards", json={"front": "a", "back": "b", "media": {"img_f": up["id"]}}, headers=auth)
+    assert r.status_code == 422
+
+
+def test_rich_colors_lists_strike():
+    h, p = rich.clean('<span class="tx-r">verm</span> <span style="color:red" class="x">sem</span> <strike>t</strike><ul><li>um</li><li><b>dois</b></li></ul><mark class="hl-o">o</mark>')
+    assert '<span class="tx-r">verm</span>' in h and "style" not in h and "<s>t</s>" in h
+    assert "<ul><li>um</li><li><b>dois</b></li></ul>" in h and '<mark class="hl-o">o</mark>' in h
+    assert "sem" in p and "dois" in p

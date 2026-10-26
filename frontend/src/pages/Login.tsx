@@ -213,7 +213,7 @@ export function Login({ onDone, theme, setTheme, ThemePicker }: Props) {
           </div>
         )}
       </div>
-      <div style={{ maxWidth: 300, width: "100%" }}><ThemePicker theme={theme} setTheme={setTheme} /></div>
+      <div className="ltw"><ThemePicker theme={theme} setTheme={setTheme} /></div>
     </div>
   );
 }

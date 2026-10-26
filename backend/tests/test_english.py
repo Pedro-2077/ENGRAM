@@ -1,0 +1,284 @@
+from app.english import parse
+
+COURSE = """CIMV 5.0 | Jack Hannaford                         1
+
+        Jack Hannaford | Part 06
+Texto linha a linha
+
+When the farmer came back,
+Quando o fazendeiro voltou,
+
+his wife told him all about how a messenger had come from Heaven.
+a esposa dele contou para ele tudo sobre como um mensageiro tinha vindo
+do céu.
+
+“You are a foolish woman!” shouted the farmer.
+“Você é uma mulher tola!”, gritou o fazendeiro.
+
+The husband did not agree with what she said,
+O marido não concordou com o que ela disse,
+
+            © 2019 | Curso de Inglês
+
+before he got too far away.
+antes que ele chegasse/ficasse muito longe.
+
+Texto para treinamento:
+
+When the farmer came back, his wife told him all
+about how a messenger had come from Heaven. “You are a foolish woman!”
+shouted the farmer. The husband did not agree with what she said,
+before he got too far away.
+"""
+
+
+def test_parse_bilingual_course_text():
+    pairs = parse(COURSE)
+    assert len(pairs) == 5 and all(pt for _, pt in pairs)
+    assert pairs[0] == ("When the farmer came back,", "Quando o fazendeiro voltou,")
+    assert pairs[1][1].endswith("do céu.")
+    assert pairs[-1] == ("before he got too far away.", "antes que ele chegasse/ficasse muito longe.")
+    assert not any("CIMV" in e or "Curso" in e for e, _ in pairs)
+
+
+def test_parse_plain_text_splits_sentences():
+    p = parse("Once upon a time, a farmer lived in a village. He was poor! Was he happy? Yes.")
+    assert [e for e, _ in p] == ["Once upon a time, a farmer lived in a village.", "He was poor!", "Was he happy?", "Yes."]
+    assert all(pt == "" for _, pt in p)
+
+
+def test_text_translate_word_and_review(client, auth):
+    r = client.post("/api/en/texts", json={"title": "Story", "text": "A farmer lived in a village. His wife was kind. They had a horse."}, headers=auth)
+    assert r.status_code == 200, r.text
+    t = r.json()["text"]
+    assert t["n"] == 3 and r.json()["found"] == 0
+    det = client.get(f"/api/en/texts/{t['id']}", headers=auth).json()
+    s0 = det["sentences"][0]
+    assert s0["pt"] == "" and s0["pt_src"] == ""
+    tr = client.post(f"/api/en/texts/{t['id']}/translate", json={"idx": 1}, headers=auth).json()
+    assert len(tr) == 3 and all(x["pt_src"] == "ia" and x["pt"] for x in tr)
+    ed = client.patch(f"/api/en/sentences/{s0['id']}", json={"pt": "Um fazendeiro morava numa vila."}, headers=auth).json()
+    assert ed["pt_src"] == "voce"
+    w = client.post(f"/api/en/sentences/{s0['id']}/word", json={"word": "Farmer"}, headers=auth).json()
+    assert w["meaning"] and w["saved"] is False
+    sv = client.post(f"/api/en/sentences/{s0['id']}/save-word", json={"word": "farmer"}, headers=auth).json()
+    assert sv["existed"] is False and sv["card"]["deck"] == "en" and sv["card"]["topic"].startswith("A farmer")
+    again = client.post(f"/api/en/sentences/{s0['id']}/save-word", json={"word": "farmer"}, headers=auth).json()
+    assert again["existed"] is True
+    man = client.post("/api/en/words", json={"front_html": "brave", "back_html": "corajoso", "topic": "A brave man."}, headers=auth)
+    assert man.status_code == 200 and man.json()["origin"] == "manual"
+    words = client.get("/api/en/words", headers=auth).json()
+    assert len(words) == 2
+    due = client.get("/api/cards/due?deck=en", headers=auth).json()
+    assert {c["front"] for c in due} == {"farmer", "brave"} and due[0]["mat_name"] == "Inglês"
+    assert client.get("/api/en/summary", headers=auth).json() == {"texts": 1, "words": 2, "due": 2}
+    client.patch(f"/api/en/texts/{t['id']}", json={"pos": 2}, headers=auth)
+    assert client.get("/api/en/texts", headers=auth).json()[0]["pos"] == 2
+    assert client.delete(f"/api/en/texts/{t['id']}", headers=auth).status_code == 204
+    assert len(client.get("/api/en/words", headers=auth).json()) == 2  # as palavras ficam
+
+
+def test_from_sources_and_isolation(client, auth):
+    mid = client.post("/api/materias", json={"name": "Inglês", "description": "", "color": 0, "cover": ""}, headers=auth).json()["id"]
+    sid = client.post("/api/sources/text", json={"title": "Jack 001", "text": "The farmer went to the market. He was happy with the day.", "materia_id": mid}, headers=auth).json()["id"]
+    lst = client.get("/api/en/sources", headers=auth).json()
+    assert lst[0]["materia"] == "Inglês" and lst[0]["sources"][0]["english"] is True
+    made = client.post("/api/en/texts/from-sources", json={"ids": [sid]}, headers=auth).json()
+    assert made[0]["materia"] == "Inglês" and made[0]["kind"] == "fonte"
+    assert client.post("/api/en/texts/from-sources", json={"ids": [sid]}, headers=auth).status_code == 400
+    other = client.post("/api/auth/register", json={"name": "Bia", "username": "bia", "email": "b@b.com", "password": "segredo1"}).json()["token"]
+    assert client.get(f"/api/en/texts/{made[0]['id']}", headers={"Authorization": "Bearer " + other}).status_code == 404
+
+
+NUMBERED = """READING PRACTICE / INGLÊS
+A Small Act of Kindness
+
+01     Every morning, Emma walks to a small park near her house. She likes the quiet streets
+       and the sound of the birds.
+
+02     "Can I sit with you?" Emma asks. "Of course!" he answers. His name is George.
+
+   DICA DE ESTUDO
+   Leia primeiro sem olhar a tradução.
+
+TRADUÇÃO / PORTUGUÊS
+
+01     Todas as manhãs, Emma caminha até um pequeno parque perto de sua casa. Ela
+       gosta das ruas tranquilas e do som dos pássaros.
+
+02     "Posso me sentar com você?", Emma pergunta. "Claro!", ele responde. Seu nome é George.
+"""
+
+
+def test_parse_numbered_paragraphs():
+    p = parse(NUMBERED)
+    assert len(p) == 5 and all(pt for _, pt in p)
+    assert p[1] == ("She likes the quiet streets and the sound of the birds.", "Ela gosta das ruas tranquilas e do som dos pássaros.")
+    assert p[2] == ('"Can I sit with you?" Emma asks.', '"Posso me sentar com você?", Emma pergunta.')
+    assert not any("DICA" in e or "READING" in e for e, _ in p)
+
+
+def test_organize_keeps_only_text_from_document(client, auth, monkeypatch):
+    from app import ai, english
+    doc = "Lesson 1\nThe man walked home. O homem andou para casa.\nHe was tired. Ele estava cansado.\nDica: leia em voz alta."
+    monkeypatch.setattr(english, "settings", __import__("types").SimpleNamespace(ai_provider="gemini"))
+    monkeypatch.setattr(ai, "_gemini", lambda prompt: {"pairs": [
+        {"en": "The man walked home.", "pt": "O homem andou para casa."},
+        {"en": "He was tired.", "pt": "Ele estava exausto."},  # tradução inventada: vira ""
+        {"en": "She was happy.", "pt": "Ela estava feliz."},  # frase inventada: sai
+    ]})
+    r = client.post("/api/en/organize", json={"text": doc}, headers=auth)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["pairs"] == [["The man walked home.", "O homem andou para casa."], ["He was tired.", ""]]
+    assert d["n"] == 2 and d["found"] == 1
+    # criar com os pares: o servidor confere de novo
+    c = client.post("/api/en/texts", json={"title": "L1", "text": doc, "kind": "pdf", "pairs": d["pairs"] + [["Invented line.", "x"]]}, headers=auth).json()
+    assert c["text"]["n"] == 2 and c["found"] == 1
+
+
+def test_suspicious_mixed_document():
+    from app.english import parse, summary_of
+    t = "The man walked home today. O homem andou para casa hoje.\nHe was very tired. Ele estava muito cansado.\nShe said hello to him. Ela disse olá para ele."
+    assert summary_of(parse(t), t)["suspicious"] is True
+
+
+PARAS = """PRÁTICA DE LEITURA | INGLÊS | PARTE 1 DE 2
+A Place for a Story
+
+Leia a história em inglês e depois confira a tradução em português.
+
+       On Friday afternoon, Daniel arrived in a small town near the mountains. He was there to
+       spend the weekend with his aunt Rosa.
+
+       They walked to her house along a narrow street. Daniel noticed colorful doors.
+
+PRÁTICA DE LEITURA | PORTUGUÊS | PARTE 2 DE 2
+A Place for a Story
+
+Leia a história em inglês e depois confira a tradução em português.
+
+       Na sexta-feira à tarde, Daniel chegou a uma pequena cidade perto das montanhas. Ele estava lá para
+       passar o fim de semana com sua tia Rosa.
+
+       Eles caminharam até a casa dela por uma rua estreita. Daniel reparou nas portas coloridas.
+"""
+
+
+def test_parse_paragraphs_english_then_portuguese():
+    p = parse(PARAS)
+    assert len(p) == 4 and all(pt for _, pt in p)
+    assert p[0] == ("On Friday afternoon, Daniel arrived in a small town near the mountains.", "Na sexta-feira à tarde, Daniel chegou a uma pequena cidade perto das montanhas.")
+    assert not any("Leia" in e or "Story" == e for e, _ in p)
+
+
+def test_edit_audio_merge_split_delete(client, auth):
+    import io
+    t = client.post("/api/en/texts", json={"title": "S", "text": "He has a bag of bread. Emma stops. They talk."}, headers=auth).json()["text"]
+    ss = client.get(f"/api/en/texts/{t['id']}", headers=auth).json()["sentences"]
+    assert len(ss) == 3
+    wav = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 40
+    up = client.post("/api/media", data={"kind": "aud"}, files={"file": ("a.wav", io.BytesIO(wav), "audio/wav")}, headers=auth)
+    assert up.status_code == 200, up.text
+    aid = up.json()["id"]
+    e = client.patch(f"/api/en/sentences/{ss[0]['id']}", json={"en": "He has a  bag of bread.", "pt": "Ele tem um saco de pão.", "aud": aid}, headers=auth).json()
+    assert e["en"] == "He has a bag of bread." and e["pt_src"] == "voce" and e["aud"].endswith(aid)
+    assert client.get(e["aud"]).status_code == 200
+    client.patch(f"/api/en/sentences/{ss[1]['id']}", json={"pt": "Emma para."}, headers=auth)
+    m = client.post(f"/api/en/sentences/{ss[0]['id']}/merge", headers=auth).json()
+    assert len(m["sentences"]) == 2 and m["sentences"][0]["en"] == "He has a bag of bread. Emma stops." and m["sentences"][0]["aud"]
+    sp = client.post(f"/api/en/sentences/{ss[0]['id']}/split", json={"en_at": 6, "pt_at": 6}, headers=auth).json()
+    assert [x["en"] for x in sp["sentences"]] == ["He has a bag of bread.", "Emma stops.", "They talk."]
+    assert sp["sentences"][0]["aud"] == "" and client.get(f"/api/media/{aid}").status_code == 200  # áudio saiu, mas fica guardado para o Desfazer
+    d = client.delete(f"/api/en/sentences/{sp['sentences'][1]['id']}", headers=auth).json()
+    assert [x["idx"] for x in d["sentences"]] == [0, 1] and d["text"]["n"] == 2
+
+
+def test_map_terms_and_times(client, auth):
+    import io
+    t = client.post("/api/en/texts", json={"title": "M", "text": "Every morning Emma walks."}, headers=auth).json()["text"]
+    s = client.get(f"/api/en/texts/{t['id']}", headers=auth).json()["sentences"][0]
+    client.patch(f"/api/en/sentences/{s['id']}", json={"pt": "Todas as manhãs Emma caminha."}, headers=auth)
+    m = client.put(f"/api/en/sentences/{s['id']}/map", json={"terms": [{"e": [0, 1], "p": [0, 1, 2]}, {"e": [1, 3], "p": [4]}, {"e": [9], "p": [0]}], "times": [0.1, 0.5]}, headers=auth).json()
+    assert m["terms"] == [{"e": [0, 1], "p": [0, 1, 2]}, {"e": [3], "p": [4]}]
+    assert m["times"] == []  # sem áudio próprio não guarda tempos
+    wav = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 40
+    aid = client.post("/api/media", data={"kind": "aud"}, files={"file": ("a.wav", io.BytesIO(wav), "audio/wav")}, headers=auth).json()["id"]
+    client.patch(f"/api/en/sentences/{s['id']}", json={"aud": aid}, headers=auth)
+    m = client.put(f"/api/en/sentences/{s['id']}/map", json={"terms": m["terms"], "times": [0.1, 0.5, 0.9]}, headers=auth).json()
+    assert m["times"] == [0.1, 0.5, 0.9, None] and len(m["terms"]) == 2
+    sg = client.post(f"/api/en/sentences/{s['id']}/suggest-map", headers=auth).json()
+    assert sg["terms"] and all(x["e"] and x["p"] for x in sg["terms"])
+    e = client.patch(f"/api/en/sentences/{s['id']}", json={"pt": "Toda manhã Emma anda."}, headers=auth).json()
+    assert e["terms"] == [] and e["times"] == [0.1, 0.5, 0.9, None]  # tradução mudou: termos saem, tempos ficam
+    e = client.patch(f"/api/en/sentences/{s['id']}", json={"en": "Every day Emma walks."}, headers=auth).json()
+    assert e["times"] == []
+
+
+def test_align_ai(client, auth):
+    import io
+    from app.english import clean_times
+    assert clean_times([0.1, "x", 0.05, 0.6, 99], 5, 2.0) == [0.1, None, None, 0.6, None]
+    t = client.post("/api/en/texts", json={"title": "A", "text": "Every morning Emma walks."}, headers=auth).json()["text"]
+    s = client.get(f"/api/en/texts/{t['id']}", headers=auth).json()["sentences"][0]
+    assert client.post(f"/api/en/sentences/{s['id']}/align-ai", headers=auth).status_code == 400  # sem áudio próprio
+    wav = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 40
+    aid = client.post("/api/media", data={"kind": "aud"}, files={"file": ("a.wav", io.BytesIO(wav), "audio/wav")}, headers=auth).json()["id"]
+    client.patch(f"/api/en/sentences/{s['id']}", json={"aud": aid}, headers=auth)
+    r = client.post(f"/api/en/sentences/{s['id']}/align-ai", headers=auth).json()
+    assert r["times"] == [0.1, 0.4, 0.7, 1.0]
+
+
+def test_prepare_block_and_dictionary(client, auth):
+    t = client.post("/api/en/texts", json={"title": "A", "text": "Every morning Emma walks to the park. She likes the birds. Emma walks home."}, headers=auth).json()["text"]
+    ss = client.get(f"/api/en/texts/{t['id']}", headers=auth).json()["sentences"]
+    assert not ss[0]["prep"] and not ss[0]["pt"]
+    out = client.post(f"/api/en/texts/{t['id']}/prepare", json={"idx": 0}, headers=auth).json()
+    assert all(s["prep"] for s in out) and all(s["pt"].startswith("(tradução)") for s in out)
+    w = client.post(f"/api/en/sentences/{ss[0]['id']}/word", json={"word": "park."}, headers=auth).json()
+    assert w["meaning"] == "(significado de park)" and w["context"] and not w["dict"]
+    b = client.post(f"/api/en/sentences/{ss[0]['id']}/word", json={"word": "the"}, headers=auth).json()
+    assert b["meaning"] == "(the)" and b["context"] == ""
+    # já preparado: não muda nada
+    again = client.post(f"/api/en/texts/{t['id']}/prepare", json={"idx": 1}, headers=auth).json()
+    assert [s["pt"] for s in again] == [s["pt"] for s in out]
+    # outro texto: a palavra vem do dicionário, sem IA, e dá para explicar nesta frase
+    t2 = client.post("/api/en/texts", json={"title": "B", "text": "They park near the birds."}, headers=auth).json()["text"]
+    s2 = client.get(f"/api/en/texts/{t2['id']}", headers=auth).json()["sentences"][0]
+    d = client.post(f"/api/en/sentences/{s2['id']}/word", json={"word": "birds"}, headers=auth).json()
+    assert d["dict"] and d["meaning"] == "(significado de birds)" and d["context"] == ""
+    x = client.post(f"/api/en/sentences/{s2['id']}/explain", json={"word": "birds"}, headers=auth).json()
+    assert x["context"] and not x["dict"]
+    # palavra explicada pelo dicionário pode ser guardada em Palavras
+    assert client.post(f"/api/en/sentences/{s2['id']}/save-word", json={"word": "birds"}, headers=auth).status_code == 200
+    # editar o inglês desfaz o preparo da frase
+    e = client.patch(f"/api/en/sentences/{ss[0]['id']}", json={"en": "Every day Emma walks."}, headers=auth).json()
+    assert not e["prep"]
+
+
+def test_prep_word_parsing():
+    from app.english import _bad, _pw
+    assert _pw(["pale", "/peɪl/", "ADJETIVO", "claro", "Cor de baixa intensidade."])["d"] == "pale"  # IA pulou a forma de dicionário
+    assert _pw(["pale", "/peɪl/", "ADJETIVO", "claro", "Cor clara."])["t"] == "claro"
+    assert _pw({"p": "the", "t": "o"}) == {"p": "the", "d": "", "i": "", "c": "", "t": "o", "x": ""}
+    assert _bad({"word": "/peɪl/"}) and not _bad({"word": "pale"})
+
+
+def test_undo_merge_split_delete(client, auth):
+    t = client.post("/api/en/texts", json={"title": "U", "text": "One two three. Four five six. Seven eight nine."}, headers=auth).json()["text"]
+    ss = client.get(f"/api/en/texts/{t['id']}", headers=auth).json()["sentences"]
+    assert client.post(f"/api/en/texts/{t['id']}/undo", headers=auth).status_code == 400
+    r = client.post(f"/api/en/sentences/{ss[0]['id']}/merge", headers=auth).json()
+    assert len(r["sentences"]) == 2
+    r = client.post(f"/api/en/texts/{t['id']}/undo", headers=auth).json()
+    assert [s["en"] for s in r["sentences"]] == ["One two three.", "Four five six.", "Seven eight nine."]
+    ss = r["sentences"]
+    r = client.request("DELETE", f"/api/en/sentences/{ss[1]['id']}", headers=auth).json()
+    assert len(r["sentences"]) == 2
+    r = client.post(f"/api/en/texts/{t['id']}/undo", headers=auth).json()
+    assert r["sentences"][1]["en"] == "Four five six."
+    s = r["sentences"][2]
+    r = client.post(f"/api/en/sentences/{s['id']}/split", json={"en_at": 1}, headers=auth).json()
+    assert [x["en"] for x in r["sentences"]][2:] == ["Seven", "eight nine."]
+    r = client.post(f"/api/en/texts/{t['id']}/undo", headers=auth).json()
+    assert len(r["sentences"]) == 3

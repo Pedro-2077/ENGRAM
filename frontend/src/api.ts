@@ -10,7 +10,20 @@ export type SourceDetail = Source & { summary: SummaryItem[] };
 export type Card = {
   id: number; source_id: number | null; materia_id?: number | null; src?: number[]; source_title: string; topic: string; front: string; back: string;
   due: string; reps: number; intervals: Record<string, string>; mat_id?: number | null; mat_name?: string; origin?: string; interval_days?: number;
+  front_html?: string; back_html?: string; media?: CardMedia; deck?: string;
 };
+export type EnText = { id: number; title: string; kind: "colado" | "pdf" | "fonte"; n: number; pos: number; seen: number; source_id: number | null; materia: string; created_at: string; opened: boolean };
+export type EnSentence = { id: number; idx: number; en: string; pt: string; pt_src: "" | "texto" | "ia" | "voce"; aud: string; aud_id: string; terms: EnTerm[]; times: (number | null)[]; prep?: boolean };
+export type EnTerm = { e: number[]; p: number[] };
+export type EnWord = { word: string; ipa: string; pos: string; meaning: string; context: string; saved: boolean; dict?: boolean };
+export type EnSummary = { texts: number; words: number; due: number };
+export type EnPreview = { n: number; found: number; suspicious: boolean; preview: { en: string; pt: string }[] };
+export type EnPdf = EnPreview & { title: string; text: string; pages: number; file: string };
+export type EnOrg = EnPreview & { pairs: [string, string][] };
+export type EnSourceGroup = { materia: string; sources: { id: number; title: string; used: boolean; english: boolean }[] };
+export type MediaRef = { id: string; url: string };
+export type CardMedia = Partial<Record<"img_f" | "img_b" | "aud_f" | "aud_b", MediaRef>>;
+export type CardBody = { front?: string; back?: string; front_html?: string; back_html?: string; topic: string; src: number[]; media?: Record<string, string> };
 export type Stats = { due_now: number; total_cards: number; sources: number; reviewed_today: number; questions_total: number; notebook_pending: number };
 export type QuestionFull = { id: number; stem: string; options: string[]; correct: number; explanation: string; topic: string; src: number[]; origin: string; tries: number; hits: number; last_right: boolean | null; in_notebook: boolean };
 export type QuestionBody = { stem: string; options: string[]; correct: number; explanation: string; topic: string; src: number[] };
@@ -129,6 +142,25 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   return res.json();
 }
 
+/** Envia imagem ou áudio do cartão, com progresso (0 a 1). */
+export function uploadMedia(kind: "img" | "aud", file: Blob, name: string, onProgress?: (p: number) => void): Promise<MediaRef> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", "/api/media");
+    if (token) x.setRequestHeader("Authorization", "Bearer " + token);
+    x.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
+    x.onerror = () => reject(new Error("Sem conexão com o servidor. Confira se o backend está rodando."));
+    x.onload = () => {
+      let j: { id?: string; url?: string; detail?: unknown } = {};
+      try { j = JSON.parse(x.responseText); } catch { /* */ }
+      if (x.status === 401 && token) { auth.clear(); onUnauth(); }
+      if (x.status >= 200 && x.status < 300 && j.id && j.url) resolve({ id: j.id, url: j.url });
+      else reject(new Error(typeof j.detail === "string" ? j.detail : "Não deu para enviar o arquivo (" + x.status + ")."));
+    };
+    const f = new FormData(); f.append("kind", kind); f.append("file", file, name); x.send(f);
+  });
+}
+
 export const api = {
   aiCfg: () => req<AiCfg>("/settings/ai"),
   aiSaveKey: (prov: Prov, key: string) => req<AiCfg>(`/settings/ai/${prov}/key`, { method: "PUT", body: JSON.stringify({ key }) }),
@@ -177,7 +209,34 @@ export const api = {
   generate: (id: number) => req<SourceDetail>("/sources/" + id + "/generate", { method: "POST" }),
   remove: (id: number) => req<void>("/sources/" + id, { method: "DELETE" }),
   cards: (id: number) => req<Card[]>("/sources/" + id + "/cards"),
-  due: (sourceId?: number, materiaId?: number) => req<Card[]>("/cards/due" + (sourceId ? "?source_id=" + sourceId : materiaId ? "?materia_id=" + materiaId : "")),
+  due: (sourceId?: number, materiaId?: number, deck?: string) => req<Card[]>("/cards/due" + (sourceId ? "?source_id=" + sourceId : materiaId ? "?materia_id=" + materiaId : deck ? "?deck=" + deck : "")),
+  enSummary: () => req<EnSummary>("/en/summary"),
+  enTexts: () => req<EnText[]>("/en/texts"),
+  enCreate: (title: string, text: string, kind: "colado" | "pdf", pairs?: [string, string][]) => req<{ text: EnText; found: number }>("/en/texts", { method: "POST", body: JSON.stringify({ title, text, kind, pairs }) }),
+  enOrganize: (text: string) => req<EnOrg>("/en/organize", { method: "POST", body: JSON.stringify({ text }) }),
+  enParsePdf: (file: File) => { const f = new FormData(); f.append("file", file); return req<EnPdf>("/en/parse-pdf", { method: "POST", body: f }); },
+  enSources: () => req<EnSourceGroup[]>("/en/sources"),
+  enFromSources: (ids: number[]) => req<EnText[]>("/en/texts/from-sources", { method: "POST", body: JSON.stringify({ ids }) }),
+  enText: (id: number) => req<{ text: EnText; sentences: EnSentence[] }>("/en/texts/" + id),
+  enPatch: (id: number, b: { title?: string; pos?: number }) => req<EnText>("/en/texts/" + id, { method: "PATCH", body: JSON.stringify(b) }),
+  enDelete: (id: number) => req<void>("/en/texts/" + id, { method: "DELETE" }),
+  enTranslate: (id: number, idx: number) => req<EnSentence[]>("/en/texts/" + id + "/translate", { method: "POST", body: JSON.stringify({ idx }) }),
+  enEditPt: (sid: number, pt: string) => req<EnSentence>("/en/sentences/" + sid, { method: "PATCH", body: JSON.stringify({ pt }) }),
+  enEditSentence: (sid: number, b: { en?: string; pt?: string; aud?: string }) => req<EnSentence>("/en/sentences/" + sid, { method: "PATCH", body: JSON.stringify(b) }),
+  enMap: (sid: number, b: { terms: EnTerm[]; times: (number | null)[] }) => req<EnSentence>("/en/sentences/" + sid + "/map", { method: "PUT", body: JSON.stringify(b) }),
+  enSuggestMap: (sid: number) => req<{ terms: EnTerm[] }>("/en/sentences/" + sid + "/suggest-map", { method: "POST" }),
+  enAlignAi: (sid: number) => req<{ times: (number | null)[] }>("/en/sentences/" + sid + "/align-ai", { method: "POST" }),
+  enUndo: (id: number) => req<{ text: EnText; sentences: EnSentence[] }>("/en/texts/" + id + "/undo", { method: "POST" }),
+  enMerge: (sid: number) => req<{ text: EnText; sentences: EnSentence[] }>("/en/sentences/" + sid + "/merge", { method: "POST" }),
+  enSplit: (sid: number, en_at: number, pt_at: number | null) => req<{ text: EnText; sentences: EnSentence[] }>("/en/sentences/" + sid + "/split", { method: "POST", body: JSON.stringify({ en_at, pt_at }) }),
+  enDelSentence: (sid: number) => req<{ text: EnText; sentences: EnSentence[] }>("/en/sentences/" + sid, { method: "DELETE" }),
+  enRetranslate: (sid: number) => req<EnSentence>("/en/sentences/" + sid + "/retranslate", { method: "POST" }),
+  enPrepare: (id: number, idx: number) => req<EnSentence[]>("/en/texts/" + id + "/prepare", { method: "POST", body: JSON.stringify({ idx }) }),
+  enExplain: (sid: number, word: string) => req<EnWord>("/en/sentences/" + sid + "/explain", { method: "POST", body: JSON.stringify({ word }) }),
+  enWord: (sid: number, word: string) => req<EnWord>("/en/sentences/" + sid + "/word", { method: "POST", body: JSON.stringify({ word }) }),
+  enSaveWord: (sid: number, word: string) => req<{ card: Card; existed: boolean }>("/en/sentences/" + sid + "/save-word", { method: "POST", body: JSON.stringify({ word }) }),
+  enWords: () => req<Card[]>("/en/words"),
+  enWordCreate: (b: CardBody) => req<Card>("/en/words", { method: "POST", body: JSON.stringify(b) }),
   research: (topic: string) => req<ResearchItem[]>("/research", { method: "POST", body: JSON.stringify({ topic }) }),
   researchSave: (topic: string, items: { title: string; url: string; text: string }[], materiaId?: number) => req<Source>("/research/save", { method: "POST", body: JSON.stringify({ topic, items, materia_id: materiaId ?? null }) }),
   genEssays: (id: number) => req<{ count: number }>("/sources/" + id + "/generate-essays", { method: "POST" }),
@@ -213,8 +272,8 @@ export const api = {
   study: (id: number) => req<Study>("/materias/" + id + "/study"),
   studyGenerate: (id: number) => req<Study>("/materias/" + id + "/study/generate", { method: "POST" }),
   materiaCards: (id: number) => req<Card[]>("/materias/" + id + "/cards"),
-  cardCreate: (mid: number, b: { front: string; back: string; topic: string; src: number[] }) => req<Card>("/materias/" + mid + "/cards", { method: "POST", body: JSON.stringify(b) }),
-  cardEdit: (id: number, b: { front: string; back: string; topic: string; src: number[] }) => req<Card>("/cards/" + id, { method: "PATCH", body: JSON.stringify(b) }),
+  cardCreate: (mid: number, b: CardBody) => req<Card>("/materias/" + mid + "/cards", { method: "POST", body: JSON.stringify(b) }),
+  cardEdit: (id: number, b: CardBody) => req<Card>("/cards/" + id, { method: "PATCH", body: JSON.stringify(b) }),
   cardDelete: (id: number) => req<{ ok: boolean }>("/cards/" + id, { method: "DELETE" }),
   cardsGenerate: (mid: number, count: number) => req<Card[]>("/materias/" + mid + "/cards/generate", { method: "POST", body: JSON.stringify({ count }) }),
   materiaQuestions: (id: number) => req<{ questions: Question[]; sources: number[] }>("/materias/" + id + "/questions"),

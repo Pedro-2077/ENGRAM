@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, Float
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, Float, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -126,6 +126,10 @@ class Flashcard(Base):
     front: Mapped[str] = mapped_column(Text)
     back: Mapped[str] = mapped_column(Text)
     origin: Mapped[str] = mapped_column(String(10), default="ia")  # ia | manual | pesquisa | redacao
+    front_html: Mapped[str] = mapped_column(Text, default="")  # texto formatado (se vazio, usa front)
+    back_html: Mapped[str] = mapped_column(Text, default="")
+    media_json: Mapped[str] = mapped_column(Text, default="{}")  # {"img_f": id, "img_b": id, "aud_f": id, "aud_b": id}
+    deck: Mapped[str] = mapped_column(String(4), default="")  # "" = matéria/fonte | "en" = Palavras do Inglês (topic = frase de exemplo)
     # revisão espaçada
     ease: Mapped[float] = mapped_column(Float, default=2.5)
     interval_days: Mapped[int] = mapped_column(Integer, default=0)
@@ -228,3 +232,55 @@ class Exam(Base):
     grade: Mapped[float | None] = mapped_column(Float, nullable=True)  # 0..10
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Media(Base):
+    """Imagem ou áudio enviado para um cartão."""
+    __tablename__ = "media"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(3))  # img | aud
+    ext: Mapped[str] = mapped_column(String(5))
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class EnText(Base):
+    """Texto do módulo Inglês, dividido em frases. Pode vir colado, de PDF ou de uma Fonte de matéria."""
+    __tablename__ = "en_texts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    kind: Mapped[str] = mapped_column(String(10), default="colado")  # colado | pdf | fonte
+    source_id: Mapped[int | None] = mapped_column(ForeignKey("sources.id", ondelete="SET NULL"), nullable=True, index=True)
+    pos: Mapped[int] = mapped_column(Integer, default=0)  # frase em que parou (0..n-1)
+    seen: Mapped[int] = mapped_column(Integer, default=0)  # maior frase já alcançada
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    undo_json: Mapped[str] = mapped_column(Text, default="")  # frases antes do último juntar/dividir/apagar (para o Desfazer)
+
+
+class EnSentence(Base):
+    __tablename__ = "en_sentences"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    text_id: Mapped[int] = mapped_column(ForeignKey("en_texts.id", ondelete="CASCADE"), index=True)
+    idx: Mapped[int] = mapped_column(Integer)
+    en: Mapped[str] = mapped_column(Text)
+    pt: Mapped[str] = mapped_column(Text, default="")
+    pt_src: Mapped[str] = mapped_column(String(6), default="")  # "" | texto | ia | voce
+    words_json: Mapped[str] = mapped_column(Text, default="{}")  # significados já buscados nesta frase: {"farmer": {...}}
+    aud: Mapped[str] = mapped_column(String(32), default="")  # áudio que a pessoa colocou na frase (id em Media); vazio = voz automática
+    map_json: Mapped[str] = mapped_column(Text, default="{}")  # mapeamento: {"terms": [{"e": [i..], "p": [j..]}], "times": [seg por palavra do inglês]}
+
+
+class EnDict(Base):
+    """Dicionário da pessoa: cada palavra explicada pela IA fica guardada para todos os textos (não é cartão de revisão)."""
+    __tablename__ = "en_dict"
+    __table_args__ = (UniqueConstraint("user_id", "key", name="uq_en_dict_user_key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(80))
+    word: Mapped[str] = mapped_column(String(80), default="")
+    ipa: Mapped[str] = mapped_column(String(60), default="")
+    pos: Mapped[str] = mapped_column(String(30), default="")
+    meaning: Mapped[str] = mapped_column(String(120), default="")

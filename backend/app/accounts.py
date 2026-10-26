@@ -41,7 +41,9 @@ def purge_expired(db: Session) -> int:
     """Contas em exclusão há mais de 30 dias são apagadas de vez (com tudo que é delas)."""
     limit = datetime.now(timezone.utc) - timedelta(days=GRACE_DAYS)
     n = 0
+    from .media import drop_user
     for u in db.query(User).filter(User.deleted_at.isnot(None), User.deleted_at < limit).all():
+        drop_user(db, u.id)
         db.delete(u)
         n += 1
     if n:
