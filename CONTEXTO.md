@@ -1,0 +1,68 @@
+# CONTEXTO do Engram (para o Claude ler no começo de cada conversa)
+
+Engram = app de estudo do Pedro (PWA). Frontend React + Vite + TypeScript; backend FastAPI + SQLAlchemy.
+Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
+
+## Regras de trabalho (obrigatórias)
+- **MANDAMENTO:** toda mudança visível (tela, botão, aba, comportamento) precisa de **mockup clicável** no canvas
+  "APP de Estudo — Mockup" (https://claude.ai/artifact/VHWVqExwq8u7R5sbPspRk9 · slug `e50df606-3eb1-49dd-a5b9-81dc9e8f58de`),
+  validado por ele **antes** de implementar. Um mockup por vez. Ele quer protótipo em que dá para clicar e ver o fluxo, não imagem parada.
+- Mudar **só o que foi pedido**.
+- Telas limpas: um título, texto longo escondido num ícone "i"; ações que apagam ou gastam IA vão no ⋯ com confirmação que diz o que se perde;
+  menus ⋯ fecham ao clicar fora. Estados de carregando / pronto / erro sempre.
+- Celular: sem rolagem horizontal, títulos em uma linha, botões compactos (só o "+").
+- Quando ele faz uma **pergunta** ou pede **opinião**: responder, não construir.
+- Instruções para ele: **um passo por vez**. Explicações didáticas, com analogia.
+- Commits **no nome dele, sem "Co-Authored-By"**. O push é ele quem faz (dar `git push` num bloco só).
+- Não ativar 2FA antes de existir o passo do código no login. Não commitar PDFs de curso (direitos autorais).
+
+## Setup real dele
+- Postgres no Docker (porta 5433), `AI_PROVIDER=gemini`, `GEMINI_MODEL=gemini-2.5-flash`, NVIDIA como reserva.
+- `iniciar.bat` sobe o Docker e roda o uvicorn na porta 8000, servindo **`frontend/dist` já compilado**. Ele NÃO compila o frontend.
+- Depois de mudar backend ou banco: pedir para fechar a janela preta e abrir o `iniciar.bat` de novo. Sempre: **Ctrl+Shift+R duas vezes**.
+
+## Como entregar uma mudança (na nuvem → PC dele)
+1. Trabalhar em `/home/claude/engram` (clonar/copiar do PC dele se não existir: `device_stage_files` ou tar pelo `device_bash`).
+2. Testes: `cd backend && <venv>/bin/python -m pytest -q` (77 passando hoje). Frontend: `npx tsc --noEmit -p . && npm run build`.
+3. Empacotar **os arquivos mudados E a pasta `frontend/dist`** (o dist está no .gitignore, mas é o que o app dele abre — esquecer isso = ele não vê nada).
+4. `device_commit_files` → `~/mnt/APP de Estudo/_to_delete/dNN.tar.gz`; depois `device_bash`:
+   `cd "$HOME/mnt/APP de Estudo/engram" && tar xzf ../_to_delete/dNN.tar.gz --overwrite`.
+5. Commit no PC dele: `git -c user.name="Pedro" -c user.email="pedronit2016@gmail.com" add -A && git ... commit -qm "..."`.
+   Não há permissão de apagar: depois do commit, mover `.git/HEAD.lock` e `.git/objects/maintenance.lock` para `.git/stale-...` (mv, não rm).
+   Arquivos a apagar vão para `../_to_delete` com mv.
+6. Última entrega: **d68** (próxima: d69).
+
+## Mockups
+- Kit completo (geradores Python, simulador `hz/support.js`, prints) está em `D:\APP de Estudo\mockup-kit.tar.gz`.
+  Extrair na nuvem em `/home/claude/mock`.
+- Cadeia do Inglês: `genen7.py → … → genen14.py`; cada um faz `exec` do anterior cortado em `"\ndef board("`.
+  Trocas de texto devem ser feitas no HTML já montado, não no código Python.
+- Saída: `cvi/project/<Nome>-vN.dc.html` (+ versão `-Mobile-`). Formato dc: `sc-for` / `sc-if`, handlers `onClick/onInput/onChange`, setTimeout/setInterval funcionam.
+- Testar no simulador: `python3 -m http.server 8790` dentro de `hz` + Playwright; matar com `pkill -f "http.server 8790"` **num comando sozinho**.
+- Publicar: `mcp__claude-artifacts__publish_files` (slug acima, `base_version` do `get_artifact`), arquivos `project/X.dc.html` + `project/canvas.json`
+  (ler o canvas.json atual antes). Quadros em x=7650 (desktop 1440×900) e x=9170 (celular 390×844), um abaixo do outro a cada 1000 de y.
+  Último: v14 em y=65901.
+- Pegadinha: a regra `.ex-li:has(.menu){z-index:6}` deixa menus atrás do fundo escuro no mockup → sobrescrever com `.aw .ex-li:has(.menu){z-index:32}`.
+- Servidor de teste do app: `AI_PROVIDER=mock DATABASE_URL=sqlite:///x.db uvicorn app.main:app --port 8771` em segundo plano;
+  matar com `pkill -f "port 8771"` sozinho (sai com 144, normal).
+
+## Mapa do módulo Inglês
+- Backend `app/english.py` (rotas `/api/en/...`): textos e frases, tradução em blocos de 20, preparo de palavras em trechos de 5 (`WBLOCK`),
+  dicionário por usuário (`EnDict`), explicar, mapear frase (termos + tempos do áudio), Desfazer (juntar/dividir/apagar),
+  coleções (`EnCollection`), **áudios das lições** (`EnAudio`: `/audios`, upload até 80 MB, ordem, onde parou, ligado a texto).
+- `app/ai.py`: cadeia Gemini → NVIDIA; `fast=True` = sem "pensar" no 2.5 Flash e espera curta.
+- Frontend: `pages/Ingles.tsx` (abas Textos/Palavras/Áudios, coleções), `pages/InglesTexto.tsx` (leitor; "Ouvir a lição inteira"),
+  `pages/InglesEditar.tsx` (Editar texto), `en/MapSentence.tsx`, `en/player.ts` (áudio da frase), `en/lesson.ts` + `en/Audios.tsx`
+  (tocador das lições, fixo embaixo, guarda onde parou, Media Session).
+
+## Pendências
+- **Mockup v13** (preparar as palavras por trás logo ao adicionar o texto): publicado, **aguardando aprovação**.
+- **Erro 500** que ele viu ao tocar palavra: corrigido em teste (Postgres); se voltar, pedir o texto (Traceback) da janela preta.
+- Testar no celular dele: áudio da lição tocando com a tela apagada.
+- Melhorias do Inglês guardadas para depois: um áudio para o texto inteiro cortado em frases automaticamente; conferir "Marcar com IA"
+  e palavras com vários sentidos com o Gemini real; melhorar o "Ouvir e escrever".
+- Ideias de opinião (cada uma com mockup antes): "Editar texto" no ⋯ da linha da coleção + aviso de "falta coisa";
+  nome melhor no ⋯ ("Editar texto (todas as frases)"); título padrão melhor para texto colado.
+- Lista antiga (só quando ele pedir): passo de 2FA no login; segurança (segredo JWT por env, limite de tentativas, cookie httpOnly,
+  e-mail real, OAuth, cifrar segredo TOTP, HTTPS, proteger URLs de mídia); modo offline; Classe, Prova, Notas, Código;
+  escolha manual da IA; tirar "Chave de IA: em breve"; decidir "Pesquisa livre" x "Deep Search"; teste de 150 mil.
