@@ -1,4 +1,4 @@
-from app.english import parse
+from app.english import parse, parse_marked
 
 COURSE = """CIMV 5.0 | Jack Hannaford                         1
 
@@ -363,3 +363,29 @@ def test_lesson_audios(client, auth):
     assert client.request("DELETE", f"/api/en/audios/{a1['id']}", headers=auth).status_code == 204
     assert client.get(a1["url"]).status_code == 404
     assert len(client.get("/api/en/audios", headers=auth).json()) == 2
+
+
+def test_par_marks_paragraph_format_and_plain_blocks():
+    pairs, starts = parse_marked(PARAS)
+    assert len(pairs) == 4 and starts == {0, 2}  # dois parágrafos em inglês, cada um com duas frases
+    p, st = parse_marked("One two three. Four five six.\n\nSeven eight nine. Ten eleven twelve.\n\nLast one here.")
+    assert [e for e, _ in p] == ["One two three.", "Four five six.", "Seven eight nine.", "Ten eleven twelve.", "Last one here."] and st == {0, 2, 4}
+    # tudo num bloco só, ou sem linha em branco: não marca (o app organiza sozinho)
+    assert parse_marked("One two three. Four five six. Seven eight nine.")[1] == set()
+    # a frase que atravessa a linha em branco não começa parágrafo novo
+    assert parse_marked("One two three and\n\nfour five six. Seven eight nine.")[1] == {0}
+    assert parse(PARAS) == pairs
+
+
+def test_par_marks_api_delete_undo(client, auth):
+    t = client.post("/api/en/texts", json={"title": "P", "text": "One two three. Four five six.\n\nSeven eight nine. Ten eleven twelve."}, headers=auth).json()["text"]
+    ss = client.get(f"/api/en/texts/{t['id']}", headers=auth).json()["sentences"]
+    assert [s["par"] for s in ss] == [True, False, True, False]
+    r = client.request("DELETE", f"/api/en/sentences/{ss[2]['id']}", headers=auth).json()  # apagou a primeira do 2º parágrafo
+    assert [s["en"] for s in r["sentences"]][2:] == ["Ten eleven twelve."] and [s["par"] for s in r["sentences"]] == [True, False, True]
+    r = client.post(f"/api/en/texts/{t['id']}/undo", headers=auth).json()
+    assert [s["par"] for s in r["sentences"]] == [True, False, True, False]
+    m = client.post(f"/api/en/sentences/{ss[0]['id']}/merge", headers=auth).json()  # juntar mantém o começo do parágrafo
+    assert [s["par"] for s in m["sentences"]] == [True, True, False]
+    sp = client.post(f"/api/en/sentences/{m['sentences'][0]['id']}/split", json={"en_at": 3}, headers=auth).json()
+    assert [s["par"] for s in sp["sentences"]] == [True, False, True, False]

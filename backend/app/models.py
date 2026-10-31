@@ -299,6 +299,7 @@ class EnSentence(Base):
     words_json: Mapped[str] = mapped_column(Text, default="{}")  # significados já buscados nesta frase: {"farmer": {...}}
     aud: Mapped[str] = mapped_column(String(32), default="")  # áudio que a pessoa colocou na frase (id em Media); vazio = voz automática
     map_json: Mapped[str] = mapped_column(Text, default="{}")  # mapeamento: {"terms": [{"e": [i..], "p": [j..]}], "times": [seg por palavra do inglês]}
+    par: Mapped[bool] = mapped_column(Boolean, default=False)  # esta frase começa um parágrafo (usado pelo modo "Só inglês")
 
 
 class EnDict(Base):

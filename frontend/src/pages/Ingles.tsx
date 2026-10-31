@@ -9,6 +9,7 @@ import { Editor, dueMs, dueText } from "./MateriaCartoes";
 import { SpeakEn } from "../en/speak";
 import { AddAudio, asQueue, AudMove, AudRename, AudRow, colName, LinkDlg, PLAY, WAVE } from "../en/Audios";
 import { lesson } from "../en/lesson";
+import { Book } from "../en/Book";
 
 export const LANG = "M4 5h7 M7.5 3v2 M5.5 9c1.5 3 3.5 5 6 6 M10 5c-.5 4-2.8 8-6 10 M13 20l4-9 4 9 M14.5 17h5";
 const PASTE = "M9 4h6v3H9z M7 5H5v16h14V5h-2 M8 12h8 M8 16h5";
@@ -24,7 +25,7 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
   const [moveA, setMoveA] = useState<EnAudio | null>(null);
   const [renA, setRenA] = useState<EnAudio | null>(null);
   const [delA, setDelA] = useState<EnAudio | null>(null);
-  const [ctab, setCtab] = useState<"t" | "a">("t");
+  const [ctab, setCtab] = useState<"t" | "a" | "b">("t");
   useEffect(() => { setCtab("t"); }, [col]);
   const [cols, setCols] = useState<EnCollection[] | null>(null);
   const [newCol, setNewCol] = useState(false);
@@ -174,6 +175,8 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
     ) : (
       <ColPage c={c} texts={texts.filter((t) => t.collection_id === c.id).sort((a, b) => a.ord - b.ord)} menu={(t) => textMenu(t)}
         ctab={ctab} setCtab={setCtab} audN={audsOf(c.id).length}
+        bookPane={<Book key={c.id} texts={texts.filter((t) => t.collection_id === c.id).sort((a, b) => a.ord - b.ord)} say={say}
+          onPatched={(u) => setTexts((ts) => ts && ts.map((x) => (x.id === u.id ? { ...x, ...u } : x)))} onList={() => setCtab("t")} />}
         audPane={(() => { const x = audList(c.id, true); return (
           <>
             <div className="row" style={{ gap: 8, justifyContent: "space-between" }}>
@@ -629,7 +632,7 @@ function ColCard({ c, texts, onRen, onDel, onAdd }: { c: EnCollection; texts: En
   );
 }
 
-function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, audN, audPane }: { c: EnCollection; texts: EnText[]; menu: (t: EnText) => { label: string; sub?: string; danger?: boolean; onClick: () => void }[]; onAdd: () => void; onRen: () => void; onDel: () => void; onOrder: (ids: number[]) => void; ctab: "t" | "a"; setCtab: (t: "t" | "a") => void; audN: number; audPane: ReactNode }) {
+function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, audN, audPane, bookPane }: { c: EnCollection; texts: EnText[]; menu: (t: EnText) => { label: string; sub?: string; danger?: boolean; onClick: () => void }[]; onAdd: () => void; onRen: () => void; onDel: () => void; onOrder: (ids: number[]) => void; ctab: "t" | "a" | "b"; setCtab: (t: "t" | "a" | "b") => void; audN: number; audPane: ReactNode; bookPane: ReactNode }) {
   const done = texts.filter(isFin).length;
   const fr = texts.reduce((a, t) => a + t.n, 0);
   const rd = texts.reduce((a, t) => a + (isFin(t) ? t.n : t.pos + (isNew(t) ? 0 : 1)), 0);
@@ -645,13 +648,14 @@ function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, 
         </div>
         <Dots label={"Mais ações de " + c.name} items={[{ label: "Renomear...", onClick: onRen }, { label: "Apagar coleção...", sub: "os textos não são apagados", danger: true, onClick: onDel }]} />
       </div>
-      <div className="en-pg big"><i style={{ width: (fr ? Math.round((rd / fr) * 100) : 0) + "%" }} /></div>
-      {nx && <p className="ex-next">{isFin(nx) ? "Tudo lido. Que tal revisar?" : `Próximo: ${nx.title} · ${statusOf(nx)}`}</p>}
+      {ctab !== "b" && <div className="en-pg big"><i style={{ width: (fr ? Math.round((rd / fr) * 100) : 0) + "%" }} /></div>}
+      {ctab !== "b" && nx && <p className="ex-next">{isFin(nx) ? "Tudo lido. Que tal revisar?" : `Próximo: ${nx.title} · ${statusOf(nx)}`}</p>}
       <div className="tabs ex-ctabs" role="tablist" aria-label="Conteúdo da coleção">
         <button role="tab" aria-selected={ctab === "t"} className={ctab === "t" ? "on" : ""} onClick={() => setCtab("t")}>Textos · {texts.length}</button>
         <button role="tab" aria-selected={ctab === "a"} className={ctab === "a" ? "on" : ""} onClick={() => setCtab("a")}>Áudios · {audN}</button>
+        <button role="tab" aria-selected={ctab === "b"} className={ctab === "b" ? "on" : ""} onClick={() => setCtab("b")}>Só inglês</button>
       </div>
-      {ctab === "a" ? audPane : <>
+      {ctab === "b" ? bookPane : ctab === "a" ? audPane : <>
       <div className="row" style={{ gap: 8, justifyContent: "space-between" }}>
         {nx ? <button type="button" className="btn ex-cont" onClick={() => openText(nx)}>{ctaOf(nx)} ›</button> : <span />}
         <button type="button" className="btn2" onClick={onAdd}><Ico d={IC.plus} s={16} />Adicionar textos</button>

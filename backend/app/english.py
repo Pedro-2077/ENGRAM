@@ -162,7 +162,7 @@ def _sent_pairs(en: str, pt: str) -> list[tuple[str, str]]:
     return [(en[:MAX_LEN * 2], pt[:MAX_LEN * 2])]  # quantidade de frases diferente: fica o parágrafo inteiro
 
 
-def _paragraphs(raw: str) -> list[tuple[str, str]] | None:
+def _paragraphs(raw: str) -> tuple[list[tuple[str, str]], set[int]] | None:
     """Formato "parágrafos": a história em inglês e depois a tradução, parágrafo por parágrafo, na mesma ordem."""
     lines = raw.split("\n")
     rep = _repeated(lines)
@@ -192,18 +192,57 @@ def _paragraphs(raw: str) -> list[tuple[str, str]] | None:
     if len(en_b) < 2 or len(en_b) != len(pt_b):
         return None
     out: list[tuple[str, str]] = []
+    starts: set[int] = set()
     for en, pt in zip(en_b, pt_b):
+        starts.add(len(out))
         out += _sent_pairs(en, pt)
-    return out[:MAX_SENT] if _plausible(out) else None
+    return (out[:MAX_SENT], starts) if _plausible(out) else None
 
 
 def parse(raw: str) -> list[tuple[str, str]]:
     """Devolve [(inglês, tradução)]. Se o texto vier em pares "linha em inglês / linha em português"
     (como as apostilas de curso), usa essa tradução; a cópia só em inglês ("Texto para treinamento") fica de fora."""
+    return parse_marked(raw)[0]
+
+
+def _plain_starts(raw: str, sents: list[str]) -> set[int]:
+    """Texto comum: a frase que abre cada bloco separado por linha em branco começa um parágrafo.
+    Compara por contagem de palavras; se não bater certinho, não marca nada (o app organiza sozinho)."""
+    blocks: list[int] = []
+    cur = 0
+    for l in raw.split("\n"):
+        t = l.strip()
+        if not t:
+            if cur:
+                blocks.append(cur)
+                cur = 0
+            continue
+        if JUNK.search(t):
+            continue
+        cur += len(t.split())
+    if cur:
+        blocks.append(cur)
+    if len(blocks) < 2 or sum(blocks) != sum(len(x.split()) for x in sents):
+        return set()
+    edges, acc = set(), 0
+    for b in blocks:
+        edges.add(acc)
+        acc += b
+    out: set[int] = set()
+    pos = 0
+    for i, x in enumerate(sents):
+        if pos in edges:
+            out.add(i)
+        pos += len(x.split())
+    return out
+
+
+def parse_marked(raw: str) -> tuple[list[tuple[str, str]], set[int]]:
+    """Como parse(), e também os números das frases que começam um parágrafo (vazio quando o texto não tem como saber)."""
     raw = (raw or "").replace("\r", "").replace("\x00", "")
     num = _numbered(raw)
     if num and _plausible(num):
-        return num
+        return num, set()
     par = _paragraphs(raw)
     if par:
         return par
@@ -239,10 +278,11 @@ def parse(raw: str) -> list[tuple[str, str]]:
             if ws and sum(1 for w in ws if f" {w} " in f" {known} ") / len(ws) > 0.8:
                 continue  # é a repetição do texto que já veio em pares
             out += [(s, "") for s in _split(txt)]
-        return [(e[:MAX_LEN * 2], p[:MAX_LEN * 2]) for e, p in out][:MAX_SENT]
+        return [(e[:MAX_LEN * 2], p[:MAX_LEN * 2]) for e, p in out][:MAX_SENT], set()
     # texto comum: junta tudo e divide em frases
     body = " ".join(l for l in lines)
-    return [(s, "") for s in _split(body)][:MAX_SENT]
+    sents = _split(body)[:MAX_SENT]
+    return [(s, "") for s in sents], _plain_starts(raw, sents)
 
 
 def has_pt(raw: str) -> bool:
@@ -402,7 +442,7 @@ def _map(s: EnSentence) -> dict:
 def _sent_out(s: EnSentence) -> dict:
     m = _map(s)
     return dict(id=s.id, idx=s.idx, en=s.en, pt=s.pt, pt_src=s.pt_src, aud=f"/api/media/{s.aud}" if s.aud else "", aud_id=s.aud or "",
-                terms=m.get("terms") or [], times=m.get("times") or [], prep=_words(s).get("__prep") == PREP_V)
+                terms=m.get("terms") or [], times=m.get("times") or [], prep=_words(s).get("__prep") == PREP_V, par=bool(s.par))
 
 
 def _rows(db: Session, t: EnText) -> list[EnSentence]:
@@ -420,7 +460,11 @@ def _reindex(db: Session, t: EnText) -> list[EnSentence]:
 
 def _make(db: Session, user: User, title: str, raw: str, kind: str, source_id: int | None = None,
           given: list[tuple[str, str]] | None = None) -> tuple[EnText, int]:
-    pairs = given if given else parse(raw)
+    starts: set[int] = set()
+    if given:
+        pairs = given
+    else:
+        pairs, starts = parse_marked(raw)
     if not pairs:
         raise HTTPException(400, "Não achei frases em inglês nesse texto.")
     t = EnText(user_id=user.id, title=(title.strip() or "Texto em inglês")[:255], kind=kind, source_id=source_id)
@@ -428,7 +472,7 @@ def _make(db: Session, user: User, title: str, raw: str, kind: str, source_id: i
     db.flush()
     found = 0
     for i, (en, pt) in enumerate(pairs):
-        db.add(EnSentence(text_id=t.id, idx=i, en=en, pt=pt, pt_src="texto" if pt else ""))
+        db.add(EnSentence(text_id=t.id, idx=i, en=en, pt=pt, pt_src="texto" if pt else "", par=i in starts))
         found += 1 if pt else 0
     return t, found
 
@@ -1144,7 +1188,7 @@ def _keep_undo(db: Session, t: EnText) -> set[str]:
     """Guarda as frases como estão agora, para o Desfazer. Devolve os áudios do Desfazer anterior (podem ficar sem uso)."""
     old = _snap_auds(t)
     rows = _rows(db, t)
-    t.undo_json = json.dumps({"rows": [dict(en=r.en, pt=r.pt, pt_src=r.pt_src, words_json=r.words_json, aud=r.aud, map_json=r.map_json) for r in rows]}, ensure_ascii=False)
+    t.undo_json = json.dumps({"rows": [dict(en=r.en, pt=r.pt, pt_src=r.pt_src, words_json=r.words_json, aud=r.aud, map_json=r.map_json, par=bool(r.par)) for r in rows]}, ensure_ascii=False)
     return old
 
 
@@ -1162,7 +1206,7 @@ def text_undo(tid: int, db: Session = Depends(get_db), user: User = Depends(curr
     db.query(EnSentence).filter(EnSentence.text_id == t.id).delete()
     for i, r in enumerate(rows):
         db.add(EnSentence(text_id=t.id, idx=i, en=r.get("en", ""), pt=r.get("pt", ""), pt_src=r.get("pt_src", ""), words_json=r.get("words_json") or "{}",
-                          aud=r.get("aud", ""), map_json=r.get("map_json") or "{}"))
+                          aud=r.get("aud", ""), map_json=r.get("map_json") or "{}", par=bool(r.get("par"))))
     t.undo_json = ""
     db.flush()
     out = _reindex(db, t)
@@ -1238,6 +1282,10 @@ def sentence_delete(sid: int, db: Session = Depends(get_db), user: User = Depend
         raise HTTPException(400, "O texto precisa ter pelo menos uma frase. Para tirar tudo, tire o texto do Inglês.")
     stale = _keep_undo(db, t)
     old_aud = s.aud
+    if s.par:
+        nxt = db.scalar(select(EnSentence).where(EnSentence.text_id == t.id, EnSentence.idx == s.idx + 1))
+        if nxt:
+            nxt.par = True
     db.delete(s)
     db.flush()
     rows = _reindex(db, t)
