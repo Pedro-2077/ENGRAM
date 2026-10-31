@@ -282,3 +282,84 @@ def test_undo_merge_split_delete(client, auth):
     assert [x["en"] for x in r["sentences"]][2:] == ["Seven", "eight nine."]
     r = client.post(f"/api/en/texts/{t['id']}/undo", headers=auth).json()
     assert len(r["sentences"]) == 3
+
+
+def test_collections(client, auth):
+    a = client.post("/api/en/texts", json={"title": "L1", "text": "One two. Three four."}, headers=auth).json()["text"]
+    b = client.post("/api/en/texts", json={"title": "L2", "text": "Five six. Seven eight."}, headers=auth).json()["text"]
+    assert a["collection_id"] is None and a["aud_n"] == 0 and a["words_n"] == 0
+    c = client.post("/api/en/collections", json={"name": "Curso", "text_ids": [b["id"], a["id"]]}, headers=auth).json()
+    ts = {t["id"]: t for t in client.get("/api/en/texts", headers=auth).json()}
+    assert ts[b["id"]]["collection_id"] == c["id"] and ts[a["id"]]["ord"] == 0 and ts[b["id"]]["ord"] == 1  # em ordem pelo nome (L1, L2)
+    client.patch(f"/api/en/collections/{c['id']}", json={"order": [b["id"], a["id"]], "name": "Curso 1"}, headers=auth)
+    ts = {t["id"]: t for t in client.get("/api/en/texts", headers=auth).json()}
+    assert ts[b["id"]]["ord"] == 0 and ts[a["id"]]["ord"] == 1
+    assert client.get("/api/en/collections", headers=auth).json()[0]["name"] == "Curso 1"
+    t3 = client.post("/api/en/texts", json={"title": "L3", "text": "Nine ten.", "collection_id": c["id"]}, headers=auth).json()["text"]
+    assert t3["collection_id"] == c["id"] and t3["ord"] == 2
+    out = client.patch(f"/api/en/texts/{t3['id']}", json={"collection_id": 0}, headers=auth).json()
+    assert out["collection_id"] is None
+    assert client.request("DELETE", f"/api/en/collections/{c['id']}", headers=auth).status_code == 204
+    assert all(t["collection_id"] is None for t in client.get("/api/en/texts", headers=auth).json())
+
+
+def test_word_peek(client, auth):
+    t = client.post("/api/en/texts", json={"title": "P", "text": "The farmer works hard."}, headers=auth).json()["text"]
+    s = client.get(f"/api/en/texts/{t['id']}", headers=auth).json()["sentences"][0]
+    assert client.post(f"/api/en/sentences/{s['id']}/word", json={"word": "farmer", "peek": True}, headers=auth).json() == {"found": False}
+    w = client.post(f"/api/en/sentences/{s['id']}/word", json={"word": "farmer"}, headers=auth).json()
+    assert w["found"] and w["meaning"]
+    p = client.post(f"/api/en/sentences/{s['id']}/word", json={"word": "farmer", "peek": True}, headers=auth).json()
+    assert p["found"] and p["meaning"] == w["meaning"]
+
+
+def test_bad_dict_entry_is_replaced(client, auth):
+    from app.db import SessionLocal
+    from app.models import EnDict, User
+    t = client.post("/api/en/texts", json={"title": "W", "text": "The farmer and his wife."}, headers=auth).json()["text"]
+    s = client.get(f"/api/en/texts/{t['id']}", headers=auth).json()["sentences"][0]
+    db = SessionLocal()
+    uid = db.query(User).order_by(User.id.desc()).first().id
+    db.add(EnDict(user_id=uid, key="wife", word="/waɪf/", ipa="SUBSTANTIVO", pos="ESPOSA", meaning="Mulher casada."))
+    db.commit(); db.close()
+    r = client.post(f"/api/en/sentences/{s['id']}/word", json={"word": "wife."}, headers=auth)
+    assert r.status_code == 200, r.text
+    p = client.post(f"/api/en/texts/{t['id']}/prepare", json={"idx": 0}, headers=auth)
+    assert p.status_code == 200, p.text
+
+
+def test_lesson_audios(client, auth):
+    import io
+    mp3 = b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\x00" * 200
+    c = client.post("/api/en/collections", json={"name": "Jack"}, headers=auth).json()
+    t1 = client.post("/api/en/texts", json={"title": "PDF 001", "text": "One two.", "collection_id": c["id"]}, headers=auth).json()["text"]
+    up = lambda fn, **d: client.post("/api/en/audios", data={k: str(v) for k, v in d.items()}, files={"file": (fn, io.BytesIO(mp3), "audio/mpeg")}, headers=auth)
+    r = up("Licao_001.mp3", collection_id=c["id"], text_id=t1["id"], dur=252)
+    assert r.status_code == 200, r.text
+    a1 = r.json()
+    assert a1["name"] == "Licao 001" and a1["text_title"] == "PDF 001" and a1["ord"] == 0 and a1["dur"] == 252
+    a2 = up("x.mp3", name="Exercícios", collection_id=c["id"]).json()
+    assert a2["ord"] == 1 and a2["text_id"] is None
+    assert up("bad.mp3").status_code == 200  # solto
+    assert client.post("/api/en/audios", files={"file": ("a.mp3", io.BytesIO(b"<html>"), "audio/mpeg")}, headers=auth).status_code == 415
+    assert client.get(a1["url"]).status_code == 200
+    # leitor: texto ligado mostra a lição
+    assert client.get("/api/en/texts", headers=auth).json()[0]["lesson"]["id"] == a1["id"]
+    # ordem, onde parou, renomear
+    client.post("/api/en/audios/order", json={"collection_id": c["id"], "ids": [a2["id"], a1["id"]]}, headers=auth)
+    p = client.patch(f"/api/en/audios/{a1['id']}", json={"pos": 80, "name": "Lição 001"}, headers=auth).json()
+    assert p["pos"] == 80 and p["ord"] == 1 and p["name"] == "Lição 001"
+    assert client.patch(f"/api/en/audios/{a1['id']}", json={"pos": 999, "done": True}, headers=auth).json()["pos"] == 252
+    # mover para fora da coleção desliga o texto
+    m = client.patch(f"/api/en/audios/{a1['id']}", json={"collection_id": 0}, headers=auth).json()
+    assert m["collection_id"] is None and m["text_id"] is None and m["done"]
+    client.patch(f"/api/en/audios/{a1['id']}", json={"text_id": t1["id"]}, headers=auth)
+    # apagar o texto deixa o áudio sem texto; apagar a coleção deixa os áudios soltos
+    client.request("DELETE", f"/api/en/texts/{t1['id']}", headers=auth)
+    assert all(a["text_id"] is None for a in client.get("/api/en/audios", headers=auth).json())
+    client.request("DELETE", f"/api/en/collections/{c['id']}", headers=auth)
+    assert all(a["collection_id"] is None for a in client.get("/api/en/audios", headers=auth).json())
+    # apagar o áudio apaga o arquivo
+    assert client.request("DELETE", f"/api/en/audios/{a1['id']}", headers=auth).status_code == 204
+    assert client.get(a1["url"]).status_code == 404
+    assert len(client.get("/api/en/audios", headers=auth).json()) == 2

@@ -9,7 +9,7 @@ export type Route =
   | { name: "organizar" }
   | { name: "fonte"; id: number }
   | { name: "estudar"; sourceId?: number; materiaId?: number; deck?: "en" }
-  | { name: "ingles"; tab: "textos" | "palavras" }
+  | { name: "ingles"; tab: "textos" | "palavras" | "audios"; col?: number }
   | { name: "ingles-texto"; id: number }
   | { name: "ingles-editar"; id: number; idx: number }
   | { name: "questoes"; sourceId?: number }
@@ -39,7 +39,8 @@ export function parse(hash: string): Route {
   if (p[0] === "fonte" && Number(p[1])) return { name: "fonte", id: Number(p[1]) };
   if (p[0] === "ingles" && p[1] === "texto" && Number(p[2]) && p[3] === "editar") return { name: "ingles-editar", id: Number(p[2]), idx: Number(p[4]) || 0 };
   if (p[0] === "ingles" && p[1] === "texto" && Number(p[2])) return { name: "ingles-texto", id: Number(p[2]) };
-  if (p[0] === "ingles") return { name: "ingles", tab: p[1] === "palavras" ? "palavras" : "textos" };
+  if (p[0] === "ingles" && p[1] === "colecao" && Number(p[2])) return { name: "ingles", tab: "textos", col: Number(p[2]) };
+  if (p[0] === "ingles") return { name: "ingles", tab: p[1] === "palavras" ? "palavras" : p[1] === "audios" ? "audios" : "textos" };
   if (p[0] === "estudar" && p[1] === "en") return { name: "estudar", deck: "en" };
   if (p[0] === "estudar" && p[1] === "m") return { name: "estudar", materiaId: Number(p[2]) || undefined };
   if (p[0] === "estudar") return { name: "estudar", sourceId: Number(p[1]) || undefined };

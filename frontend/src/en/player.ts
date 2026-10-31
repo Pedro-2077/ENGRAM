@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { canSpeak, voice } from "./speak";
+import { lesson } from "./lesson";
 
 const WPS = 2.6; // palavras por segundo da voz automática em 1x (para estimar a linha do tempo)
 
@@ -30,7 +31,7 @@ export function usePlayer(text: string, src: string, rate: number, times: (numbe
         audio.addEventListener("timeupdate", f); audio.currentTime = 1e7;
       } else du();
     };
-    const pl = () => setOn(true), pa = () => setOn(false), en = () => { stopAt.current = null; setOn(false); setT(0); audio.currentTime = 0; };
+    const pl = () => { lesson.pause(); setOn(true); }, pa = () => setOn(false), en = () => { stopAt.current = null; setOn(false); setT(0); audio.currentTime = 0; };
     audio.addEventListener("timeupdate", tu); audio.addEventListener("durationchange", du); audio.addEventListener("loadedmetadata", lm);
     audio.addEventListener("play", pl); audio.addEventListener("pause", pa); audio.addEventListener("ended", en);
     return () => {
@@ -71,6 +72,7 @@ export function usePlayer(text: string, src: string, rate: number, times: (numbe
     const end = () => { if (tts.current === st) { window.clearInterval(st.timer); tts.current = null; setOn(false); setT(0); wordAt.current = 0; } };
     u.onend = end; u.onerror = end;
     window.dispatchEvent(new Event("engram-audio"));
+    lesson.pause();
     window.speechSynthesis.speak(u);
     setT(from * per); setOn(true);
   }, [words, rate, est, ttsStop]);
@@ -142,5 +144,8 @@ export function usePlayer(text: string, src: string, rate: number, times: (numbe
     const k = Math.round(x * words.length);
     if (on) ttsFrom(k); else { setT(k * per); wordAt.current = k; }
   };
+  const stopRef = useRef(stop);
+  stopRef.current = stop;
+  useEffect(() => { const h = () => stopRef.current(); window.addEventListener("engram:lesson-play", h); return () => window.removeEventListener("engram:lesson-play", h); }, []);
   return { on, t, d: audio ? aud : est, own: !!audio, blocked, word, mapped, playWord, jumpTo, playSpan, toggle, play, stop, back5, seek };
 }

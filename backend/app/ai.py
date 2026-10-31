@@ -52,6 +52,7 @@ def generate_study_material(title: str, text: str) -> dict:
 
 GEMINI_WAIT = 45     # segundos esperando o Gemini antes de passar para a reserva
 NVIDIA_WAIT = 60     # segundos por modelo da NVIDIA
+FAST_WAIT = 25       # pedidos rápidos do Inglês: não vale esperar mais que isso por provedor
 NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 NVIDIA_LABELS = {"nvidia/nemotron-3-super-120b-a12b": "Nemotron 3 Super 120B", "openai/gpt-oss-20b": "GPT-OSS 20B", "z-ai/glm-5.3": "GLM-5.3"}
 NAMES = {"gemini": "Gemini", "nvidia": "NVIDIA"}
@@ -72,8 +73,9 @@ def _note(**info) -> None:
         run.update(info)
 
 
-def _gemini(prompt: str) -> dict:
-    """Roda a cadeia de reserva: tenta cada provedor ativo na ordem e devolve o JSON do primeiro que responder."""
+def _gemini(prompt: str, fast: bool = False) -> dict:
+    """Roda a cadeia de reserva: tenta cada provedor ativo na ordem e devolve o JSON do primeiro que responder.
+    fast=True: pedidos curtos do Inglês (palavras, tradução) — o Gemini responde sem "pensar" antes e espera menos."""
     chain = [p for p in settings.ai_chain if p in NAMES]
     if not chain:
         raise AIError("Nenhum provedor de IA está ativo. Coloque uma chave em Configurações.", "chave")
@@ -81,10 +83,10 @@ def _gemini(prompt: str) -> dict:
     for prov in chain:
         try:
             if prov == "gemini":
-                data = _gemini_call(prompt, GEMINI_WAIT)
+                data = _gemini_call(prompt, FAST_WAIT if fast else GEMINI_WAIT, fast)
                 model = settings.gemini_model
             else:
-                data, model = _nvidia_chain(prompt)
+                data, model = _nvidia_chain(prompt, FAST_WAIT if fast else NVIDIA_WAIT)
         except AIError as e:
             fails.append((prov, e))
             continue
@@ -174,13 +176,16 @@ def _nvidia_text_chain(prompt: str) -> tuple[str, str]:
     raise first  # type: ignore[misc]
 
 
-def _nvidia_chain(prompt: str) -> tuple[dict, str]:
-    """Tenta os modelos da NVIDIA ligados, na ordem. Devolve (dados, modelo que respondeu)."""
+def _nvidia_chain(prompt: str, wait: int = NVIDIA_WAIT) -> tuple[dict, str]:
+    """Tenta os modelos da NVIDIA ligados, na ordem. Devolve (dados, modelo que respondeu).
+    Com espera curta (pedidos rápidos), tenta só os 2 primeiros para não deixar a pessoa esperando minutos."""
     models = settings.nvidia_models or list(NVIDIA_LABELS)
+    if wait < NVIDIA_WAIT:
+        models = models[:2]
     first: AIError | None = None
     for m in models:
         try:
-            return _nvidia_call(prompt, m, NVIDIA_WAIT), m
+            return _nvidia_call(prompt, m, wait), m
         except AIError as e:
             first = first or e
             if e.kind in ("chave", "limite"):   # chave e limite valem para a conta toda: não adianta tentar os outros modelos
@@ -188,7 +193,7 @@ def _nvidia_chain(prompt: str) -> tuple[dict, str]:
     raise first  # type: ignore[misc]
 
 
-def _gemini_call(prompt: str, wait: int = 120) -> dict:
+def _gemini_call(prompt: str, wait: int = 120, fast: bool = False) -> dict:
     if not settings.gemini_api_key:
         raise AIError("Falta a chave do Gemini. Coloque a chave em Configurações.", "chave")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.gemini_model}:generateContent"
@@ -196,6 +201,9 @@ def _gemini_call(prompt: str, wait: int = 120) -> dict:
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3},
     }
+    m = (settings.gemini_model or "").lower()
+    if fast and "2.5" in m and "flash" in m:
+        body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}  # sem "pensar": bem mais rápido para respostas simples
     try:
         r = httpx.post(url, json=body, headers={"x-goog-api-key": settings.gemini_api_key}, timeout=wait)
     except httpx.HTTPError as e:

@@ -8,6 +8,7 @@ import { Player, usePlayer } from "../en/player";
 import { TERM_COLORS } from "../en/MapSentence";
 import { autoAlign } from "../en/align";
 import { mmss } from "../cards/CardMedia";
+import { fmt, lesson, useLesson } from "../en/lesson";
 
 const SPK = "M4 10v4h4l5 4V6L8 10z M16.5 9a4 4 0 0 1 0 6 M19 6.5a7.5 7.5 0 0 1 0 11";
 const BOOKM = "M6 3h12v18l-6-4-6 4z";
@@ -19,7 +20,7 @@ const RATES: [number, string][] = [[1, "1x"], [0.75, "0,75x"], [0.5, "0,5x"]];
 const RKEY = "engram.en.rate";
 
 type WordPop = { sid: number; word: string; idx: number; data: EnWord | null; err: string; saving: boolean; saved: boolean; wait?: boolean; xBusy?: boolean; xErr?: boolean };
-const WB = 10; // frases por trecho preparado de uma vez
+const WB = 5; // frases por trecho preparado de uma vez (igual ao servidor)
 type Diff = { t: string; k: "ok" | "bad" | "fix" | "miss" }[];
 
 const norm = (w: string) => w.toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9']/g, "");
@@ -102,6 +103,7 @@ export function InglesTexto({ id }: { id: number }) {
   }, [autoKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const plTimes = s ? (s.times.some((x) => x !== null) ? s.times : autoT[autoKey] || []) : [];
   const pl = usePlayer(s?.en || "", s?.aud || "", rate, plTimes);
+  const ls = useLesson();
   const speaking = pl.on;
 
   // trocar de frase: limpa o que era da frase anterior e guarda onde parou
@@ -180,11 +182,13 @@ export function InglesTexto({ id }: { id: number }) {
     tapped.current = true;
     const p: WordPop = { sid: s.id, word, idx, data: null, err: "", saving: false, saved: false };
     setPop(p);
-    if (!s.prep && !prepFailed(s.idx)) {
-      setPop((x) => (x && x.word === word ? { ...x, wait: true } : x));
-      await ensurePrep(s.idx);
-      setPop((x) => (x && x.word === word ? { ...x, wait: false } : x));
-    }
+    // já salvo (nesta frase ou no dicionário)? mostra na hora, sem IA e sem esperar o trecho
+    try {
+      const k = await api.enWordPeek(s.id, word);
+      if (k.found) { setPop((x) => (x && x.word === word ? { ...x, data: k, saved: k.saved } : x)); return; }
+    } catch { /* segue para buscar */ }
+    // o trecho ainda não está pronto: começa a preparar por trás, mas não espera — busca só esta palavra agora
+    if (!s.prep && !prepFailed(s.idx)) ensurePrep(s.idx);
     try {
       const d = await api.enWord(s.id, word);
       setPop((x) => (x && x.word === word ? { ...x, data: d, saved: d.saved } : x));
@@ -281,10 +285,11 @@ export function InglesTexto({ id }: { id: number }) {
   const pct = Math.round(((i + 1) / n) * 100);
   const tag = s.pt_src === "ia" ? <span className="badge" title="Traduzido pela IA">IA</span> : s.pt ? <span className="badge ok" title={s.pt_src === "voce" ? "Tradução editada por você" : "Tradução que veio no texto"}>Do texto</span> : null;
 
+  const home = text.collection_id ? `/ingles/colecao/${text.collection_id}` : "/ingles"; // volta para onde a pessoa veio: a coleção do texto ou o Inglês
   const header = (
     <div className="cm-top">
       <div className="row" style={{ gap: 4, flexWrap: "nowrap", minWidth: 0 }}>
-        <button className="more" aria-label="Voltar para Inglês" onClick={() => go("/ingles")}><Ico d={IC.back} s={20} /></button>
+        <button className="more" aria-label={text.collection_id ? "Voltar para a coleção" : "Voltar para Inglês"} onClick={() => go(home)}><Ico d={IC.back} s={20} /></button>
         <h1 className="en-h1">{text.title}</h1>
       </div>
       <Dots label="Mais ações do texto" items={[
@@ -329,7 +334,7 @@ export function InglesTexto({ id }: { id: number }) {
         <p className="mu">Você chegou ao fim de “{text.title}”. As palavras que guardou estão em Palavras.</p>
         <div className="row" style={{ justifyContent: "center" }}>
           <button className="btn2" onClick={() => moveTo(0)}>Ler de novo</button>
-          <button className="btn" onClick={() => go("/ingles")}>Voltar para Inglês</button>
+          <button className="btn" onClick={() => go(home)}>{text.collection_id ? "Voltar para a coleção" : "Voltar para Inglês"}</button>
         </div>
       </div>
     );
@@ -446,6 +451,14 @@ export function InglesTexto({ id }: { id: number }) {
   return (
     <div className="en-page stack" style={{ gap: 18 }}>
       {header}
+      {text.lesson && (() => {
+        const la = text.lesson, cur = !!ls && ls.q[ls.i]?.id === la.id;
+        return (
+          <button type="button" className="btn2 ap-lesson" onClick={() => { if (cur) { lesson.toggle(); return; } pl.stop(); lesson.play([{ ...la, group: "" }], 0); }}>
+            <Ico d={cur && ls!.on ? "M7 6h3v12H7z M14 6h3v12h-3z" : "M8 5v14l11-7z"} s={15} />{cur && ls!.on ? "Pausar a lição" : cur ? "Continuar a lição" : "Ouvir a lição inteira"} {!!la.dur && <span className="mu">· {fmt(la.dur)}</span>}
+          </button>
+        );
+      })()}
       <div className="study-wrap">
         <div className="tabs" role="tablist" aria-label="Modo">
           <button role="tab" aria-selected={tab === "ler"} className={tab === "ler" ? "on" : ""} onClick={() => { setTab("ler"); setRes(null); setTyped(""); pl.stop(); }}>Ler</button>
@@ -466,7 +479,7 @@ export function InglesTexto({ id }: { id: number }) {
         <Confirm title="Tirar este texto do Inglês?" cta="Tirar do Inglês" note="Não dá para desfazer."
           body={<><p className="cm-q">“{text.title}”</p><p style={{ marginTop: 8 }}>Você perde onde parou e as traduções deste texto. As palavras que você guardou continuam em Palavras{text.kind === "fonte" ? ", e a fonte continua na matéria" : ""}.</p></>}
           onCancel={() => setDel(false)}
-          onConfirm={async () => { try { await api.enDelete(id); go("/ingles"); } catch (e) { setDel(false); say("Não deu para tirar: " + (e as Error).message); } }} />
+          onConfirm={async () => { try { await api.enDelete(id); go(home); } catch (e) { setDel(false); say("Não deu para tirar: " + (e as Error).message); } }} />
       )}
       {toast && <div className="cm-toast" role="status">{toast}</div>}
     </div>

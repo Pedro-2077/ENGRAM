@@ -8,9 +8,10 @@ import json
 import re
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -18,14 +19,14 @@ from . import ai, rich, schemas
 from . import media as media_mod
 from .config import request_settings as settings
 from .db import get_db
-from .models import EnDict, EnSentence, EnText, Flashcard, Materia, Source, User
+from .models import EnAudio, EnCollection, EnDict, EnSentence, EnText, Flashcard, Materia, Source, User
 from .routes import _card_out, ai_http
 from .security import current_user
 
 router = APIRouter(prefix="/api/en")
 
 BLOCK = 20          # frases por chamada de tradução
-WBLOCK = 10         # frases por chamada de "preparar as palavras do trecho"
+WBLOCK = 5          # frases por chamada de "preparar as palavras do trecho" (resposta curta: rápida e sem corte)
 MAX_SENT = 1500     # frases por texto
 MAX_LEN = 400       # tamanho máximo de uma frase
 
@@ -338,7 +339,7 @@ def _translate(items: list[str]) -> list[str]:
     if settings.ai_provider == "mock":
         return ["(tradução) " + s for s in items]
     lst = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(items))
-    data = ai._gemini(TRANSLATE % (len(items), lst))
+    data = ai._gemini(TRANSLATE % (len(items), lst), fast=True)
     t = data.get("t") if isinstance(data, dict) else None
     if not isinstance(t, list) or len(t) != len(items):
         raise ai.AIError("A IA devolveu a tradução fora do formato. Tente de novo.", "ilegivel")
@@ -348,7 +349,7 @@ def _translate(items: list[str]) -> list[str]:
 def _lookup(word: str, sentence: str) -> dict:
     if settings.ai_provider == "mock":
         return {"word": word, "ipa": "", "pos": "PALAVRA", "meaning": "(significado de " + word + ")", "context": "Exemplo de teste."}
-    d = ai._gemini(LOOKUP % (word, sentence))
+    d = ai._gemini(LOOKUP % (word, sentence), fast=True)
     if not isinstance(d, dict) or not ai._s(d.get("meaning")):
         raise ai.AIError("A IA não explicou a palavra. Tente de novo.", "ilegivel")
     return {"word": ai._s(d.get("word"))[:80] or word, "ipa": ai._s(d.get("ipa"))[:60], "pos": ai._s(d.get("pos")).upper()[:30],
@@ -372,11 +373,22 @@ def _own_sentence(db: Session, user: User, sid: int) -> tuple[EnSentence, EnText
 
 
 def _text_out(db: Session, t: EnText) -> dict:
-    n = db.scalar(select(func.count()).select_from(EnSentence).where(EnSentence.text_id == t.id)) or 0
+    rows = db.execute(select(EnSentence.en, EnSentence.aud).where(EnSentence.text_id == t.id)).all()
+    n = len(rows)
     src = db.get(Source, t.source_id) if t.source_id else None
     mat = db.get(Materia, src.materia_id) if src and src.materia_id else None
+    ens = [e for e, _ in rows]
+    words = db.scalar(select(func.count()).select_from(Flashcard).where(Flashcard.user_id == t.user_id, Flashcard.deck == "en", Flashcard.topic.in_([e[:255] for e in ens]))) if ens else 0
     return dict(id=t.id, title=t.title, kind=t.kind, n=n, pos=min(t.pos, max(0, n - 1)), seen=t.seen,
-                source_id=t.source_id, materia=mat.name if mat else "", created_at=t.created_at, opened=t.opened_at is not None)
+                source_id=t.source_id, materia=mat.name if mat else "", created_at=t.created_at, opened=t.opened_at is not None,
+                opened_at=t.opened_at, aud_n=sum(1 for _, a in rows if a), words_n=words or 0, collection_id=t.collection_id, ord=t.ord or 0,
+                lesson=_lesson(db, t))
+
+
+def _lesson(db: Session, t: EnText) -> dict | None:
+    """Áudio da lição ligado a este texto (para o "Ouvir a lição inteira")."""
+    a = db.scalar(select(EnAudio).where(EnAudio.text_id == t.id, EnAudio.user_id == t.user_id).order_by(EnAudio.id).limit(1))
+    return _aud_out(db, a) if a else None
 
 
 def _map(s: EnSentence) -> dict:
@@ -427,6 +439,7 @@ class TextIn(BaseModel):
     text: str = Field(min_length=1, max_length=400_000)
     kind: str = "colado"
     pairs: list[list[str]] | None = None  # já organizados pela IA (conferidos de novo aqui)
+    collection_id: int | None = None
 
 
 class OrgIn(BaseModel):
@@ -436,10 +449,12 @@ class OrgIn(BaseModel):
 class TextPatch(BaseModel):
     title: str | None = Field(None, max_length=255)
     pos: int | None = None
+    collection_id: int | None = None  # 0 = tirar da coleção
 
 
 class FromSources(BaseModel):
     ids: list[int]
+    collection_id: int | None = None
 
 
 @router.get("/summary")
@@ -449,6 +464,221 @@ def summary(db: Session = Depends(get_db), user: User = Depends(current_user)):
     return dict(texts=cnt(EnText, EnText.user_id == user.id),
                 words=cnt(Flashcard, Flashcard.user_id == user.id, Flashcard.deck == "en"),
                 due=cnt(Flashcard, Flashcard.user_id == user.id, Flashcard.deck == "en", Flashcard.due <= now))
+
+
+# ---------- coleções ----------
+def _own_col(db: Session, user: User, cid: int) -> EnCollection:
+    c = db.get(EnCollection, cid)
+    if not c or c.user_id != user.id:
+        raise HTTPException(404, "Coleção não encontrada.")
+    return c
+
+
+def _put_in(db: Session, user: User, t: EnText, cid: int) -> None:
+    """Põe o texto no fim da coleção."""
+    c = _own_col(db, user, cid)
+    if t.collection_id == c.id:
+        return
+    last = db.scalar(select(func.max(EnText.ord)).where(EnText.collection_id == c.id))
+    t.collection_id, t.ord = c.id, (last + 1 if last is not None else 0)
+    db.flush()
+
+
+def _natural(s: str) -> list:
+    return [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", s or "")]
+
+
+def _col_out(c: EnCollection) -> dict:
+    return dict(id=c.id, name=c.name, color=c.color)
+
+
+class ColIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    text_ids: list[int] = []
+
+
+class ColPatch(BaseModel):
+    name: str | None = Field(None, max_length=120)
+    order: list[int] | None = None  # ids dos textos, na ordem das lições
+
+
+@router.get("/collections")
+def collections(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    return [_col_out(c) for c in db.scalars(select(EnCollection).where(EnCollection.user_id == user.id).order_by(EnCollection.id)).all()]
+
+
+@router.post("/collections")
+def collection_create(body: ColIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(422, "Dê um nome para a coleção.")
+    n = db.scalar(select(func.count()).select_from(EnCollection).where(EnCollection.user_id == user.id)) or 0
+    c = EnCollection(user_id=user.id, name=name[:120], color=n % 6)
+    db.add(c)
+    db.flush()
+    picked = [t for t in (db.get(EnText, tid) for tid in body.text_ids[:200]) if t and t.user_id == user.id]
+    for t in sorted(picked, key=lambda x: _natural(x.title)):  # "Lição 2" antes de "Lição 10"
+        _put_in(db, user, t, c.id)
+    db.commit()
+    return _col_out(c)
+
+
+@router.patch("/collections/{cid}")
+def collection_patch(cid: int, body: ColPatch, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    c = _own_col(db, user, cid)
+    if body.name is not None and body.name.strip():
+        c.name = body.name.strip()[:120]
+    if body.order is not None:
+        mine = {t.id: t for t in db.scalars(select(EnText).where(EnText.collection_id == c.id)).all()}
+        k = 0
+        for tid in body.order:
+            if tid in mine:
+                mine.pop(tid).ord = k
+                k += 1
+        for t in sorted(mine.values(), key=lambda x: x.ord):  # os que não vieram na lista ficam no fim
+            t.ord = k
+            k += 1
+    db.commit()
+    return _col_out(c)
+
+
+@router.delete("/collections/{cid}", status_code=204)
+def collection_delete(cid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Apaga só a coleção: os textos dela ficam soltos, com o progresso."""
+    c = _own_col(db, user, cid)
+    for t in db.scalars(select(EnText).where(EnText.collection_id == c.id)).all():
+        t.collection_id, t.ord = None, 0
+    for a in db.scalars(select(EnAudio).where(EnAudio.collection_id == c.id).order_by(EnAudio.ord)).all():
+        _aud_put(db, user, a, None)
+    db.delete(c)
+    db.commit()
+
+
+# ---------- áudios das lições ----------
+AUD_MAX = 80 * 1024 * 1024  # uma lição de 10 min em mp3 tem ~10 MB; 80 MB cobre áudios longos e WAV curtos
+
+
+def _own_aud(db: Session, user: User, aid: int) -> EnAudio:
+    a = db.get(EnAudio, aid)
+    if not a or a.user_id != user.id:
+        raise HTTPException(404, "Áudio não encontrado.")
+    return a
+
+
+def _aud_put(db: Session, user: User, a: EnAudio, cid: int | None) -> None:
+    """Põe o áudio no fim da coleção (None = sem coleção)."""
+    last = db.scalar(select(func.max(EnAudio.ord)).where(EnAudio.user_id == user.id, EnAudio.id != a.id,
+                                                          EnAudio.collection_id == cid if cid else EnAudio.collection_id.is_(None)))
+    a.collection_id, a.ord = cid, (last + 1 if last is not None else 0)
+    db.flush()
+
+
+def _aud_text(db: Session, user: User, tid: int | None) -> int | None:
+    if not tid:
+        return None
+    return _own_text(db, user, tid).id
+
+
+def _aud_out(db: Session, a: EnAudio) -> dict:
+    t = db.get(EnText, a.text_id) if a.text_id else None
+    return dict(id=a.id, name=a.name, url=media_mod.url(a.media_id), collection_id=a.collection_id, text_id=t.id if t else None,
+                text_title=t.title if t else "", ord=a.ord or 0, dur=a.dur or 0, pos=a.pos or 0, done=bool(a.done))
+
+
+class AudPatch(BaseModel):
+    name: str | None = Field(None, max_length=255)
+    collection_id: int | None = None  # 0 = sem coleção
+    text_id: int | None = None        # 0 = sem texto ligado
+    pos: float | None = None
+    done: bool | None = None
+    dur: float | None = None
+
+
+class AudOrder(BaseModel):
+    collection_id: int = 0  # 0 = os soltos
+    ids: list[int]
+
+
+@router.get("/audios")
+def audios(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    rows = db.scalars(select(EnAudio).where(EnAudio.user_id == user.id).order_by(EnAudio.collection_id, EnAudio.ord, EnAudio.id)).all()
+    return [_aud_out(db, a) for a in rows]
+
+
+@router.post("/audios")
+async def audio_create(file: UploadFile = File(...), name: str = Form(""), collection_id: int = Form(0), text_id: int = Form(0),
+                       dur: float = Form(0), db: Session = Depends(get_db), user: User = Depends(current_user)):
+    cid = _own_col(db, user, collection_id).id if collection_id else None
+    tid = _aud_text(db, user, text_id)
+    data = await file.read(AUD_MAX + 1)
+    if len(data) > AUD_MAX:
+        raise HTTPException(413, f"O arquivo passa do limite de {AUD_MAX // (1024 * 1024)} MB.")
+    ext = media_mod.sniff(data[:64])
+    if not ext or media_mod.TYPES[ext][0] != "aud":
+        raise HTTPException(415, "Use um áudio MP3, M4A, WAV, OGG ou WEBM.")
+    media_mod.DIR.mkdir(exist_ok=True)
+    mid = media_mod.secrets.token_hex(16)
+    (media_mod.DIR / f"{mid}.{ext}").write_bytes(data)
+    db.add(media_mod.Media(id=mid, user_id=user.id, kind="aud", ext=ext, size=len(data)))
+    db.flush()
+    base = re.sub(r"\.[A-Za-z0-9]{2,4}$", "", file.filename or "").replace("_", " ").strip()
+    a = EnAudio(user_id=user.id, media_id=mid, name=(name.strip() or base or "Áudio da lição")[:255], text_id=tid,
+                dur=max(0.0, min(dur, 24 * 3600)))
+    db.add(a)
+    db.flush()
+    _aud_put(db, user, a, cid)
+    db.commit()
+    return _aud_out(db, a)
+
+
+@router.patch("/audios/{aid}")
+def audio_patch(aid: int, body: AudPatch, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    a = _own_aud(db, user, aid)
+    if body.name is not None and body.name.strip():
+        a.name = body.name.strip()[:255]
+    if body.collection_id is not None:
+        cid = _own_col(db, user, body.collection_id).id if body.collection_id else None
+        if cid != a.collection_id:
+            _aud_put(db, user, a, cid)
+            t = db.get(EnText, a.text_id) if a.text_id else None
+            if t and t.collection_id != cid:
+                a.text_id = None  # o texto ficou na outra coleção
+    if body.text_id is not None:
+        a.text_id = _aud_text(db, user, body.text_id)
+    if body.dur is not None and body.dur > 0:
+        a.dur = min(body.dur, 24 * 3600)
+    if body.pos is not None:
+        a.pos = max(0.0, min(body.pos, a.dur or body.pos))
+    if body.done is not None:
+        a.done = a.done or body.done
+    db.commit()
+    return _aud_out(db, a)
+
+
+@router.post("/audios/order")
+def audio_order(body: AudOrder, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    cid = _own_col(db, user, body.collection_id).id if body.collection_id else None
+    mine = {a.id: a for a in db.scalars(select(EnAudio).where(EnAudio.user_id == user.id,
+                                                             EnAudio.collection_id == cid if cid else EnAudio.collection_id.is_(None))).all()}
+    k = 0
+    for aid in body.ids:
+        if aid in mine:
+            mine.pop(aid).ord = k
+            k += 1
+    for a in sorted(mine.values(), key=lambda x: x.ord):
+        a.ord = k
+        k += 1
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/audios/{aid}", status_code=204)
+def audio_delete(aid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    a = _own_aud(db, user, aid)
+    mid = a.media_id
+    db.delete(a)
+    db.commit()
+    media_mod.drop_unused(db, {mid})
 
 
 @router.get("/texts")
@@ -465,6 +695,8 @@ def text_create(body: TextIn, db: Session = Depends(get_db), user: User = Depend
         given = [(e[:MAX_LEN * 2], (p if p and _squash(p) in doc else "")[:MAX_LEN * 2])
                  for e, p, *_ in [(x + ["", ""])[:2] for x in body.pairs] if e.strip() and _squash(e) in doc][:MAX_SENT]
     t, found = _make(db, user, body.title, body.text, "pdf" if body.kind == "pdf" else "colado", given=given)
+    if body.collection_id:
+        _put_in(db, user, t, body.collection_id)
     db.commit()
     return dict(text=_text_out(db, t), found=found)
 
@@ -537,6 +769,8 @@ def from_sources(body: FromSources, db: Session = Depends(get_db), user: User = 
         if not s or s.user_id != user.id or sid in used:
             continue
         t, _ = _make(db, user, s.title, s.text, "fonte", s.id)
+        if body.collection_id:
+            _put_in(db, user, t, body.collection_id)
         made.append(t)
     if not made:
         raise HTTPException(400, "Escolha pelo menos uma fonte que ainda não está no Inglês.")
@@ -562,6 +796,11 @@ def text_patch(tid: int, body: TextPatch, db: Session = Depends(get_db), user: U
         n = db.scalar(select(func.count()).select_from(EnSentence).where(EnSentence.text_id == t.id)) or 0
         t.pos = max(0, min(body.pos, n - 1))
         t.seen = max(t.seen, t.pos)
+    if body.collection_id is not None:
+        if body.collection_id:
+            _put_in(db, user, t, body.collection_id)
+        else:
+            t.collection_id, t.ord = None, 0
     db.commit()
     return _text_out(db, t)
 
@@ -571,6 +810,8 @@ def text_delete(tid: int, db: Session = Depends(get_db), user: User = Depends(cu
     t = _own_text(db, user, tid)
     auds = {a for (a,) in db.execute(select(EnSentence.aud).where(EnSentence.text_id == t.id, EnSentence.aud != ""))} | _snap_auds(t)
     db.query(EnSentence).filter(EnSentence.text_id == t.id).delete()
+    for a in db.scalars(select(EnAudio).where(EnAudio.text_id == t.id)).all():
+        a.text_id = None  # o áudio da lição continua, só sem texto ligado
     db.delete(t)
     db.commit()
     media_mod.drop_unused(db, auds)
@@ -609,12 +850,15 @@ def _words(s: EnSentence) -> dict:
 def _dict_get(db: Session, user: User, keys: set[str]) -> dict[str, EnDict]:
     if not keys:
         return {}
-    out = {}
+    out, gone = {}, False
     for d in db.scalars(select(EnDict).where(EnDict.user_id == user.id, EnDict.key.in_(list(keys)))).all():
         if _bad({"word": d.word}):
             db.delete(d)  # guardada com os campos trocados: busca de novo
+            gone = True
         else:
             out[d.key] = d
+    if gone:
+        db.flush()  # apaga antes de guardar a nova (senão bate na regra de uma palavra por pessoa)
     return out
 
 
@@ -622,9 +866,14 @@ def _dict_put(db: Session, user: User, k: str, e: dict, have: dict[str, EnDict])
     """Guarda a palavra no dicionário da pessoa (o primeiro significado fica; completa pronúncia e classe se faltarem)."""
     d = have.get(k)
     if d is None:
-        d = EnDict(user_id=user.id, key=k[:80], word=(e.get("word") or k)[:80], ipa=(e.get("ipa") or "")[:60], pos=(e.get("pos") or "")[:30], meaning=(e.get("meaning") or "")[:120])
-        db.add(d)
-        have[k] = d
+        try:
+            with db.begin_nested():  # outra busca pode ter guardado a mesma palavra ao mesmo tempo
+                d = EnDict(user_id=user.id, key=k[:80], word=(e.get("word") or k)[:80], ipa=(e.get("ipa") or "")[:60], pos=(e.get("pos") or "")[:30], meaning=(e.get("meaning") or "")[:120])
+                db.add(d)
+        except IntegrityError:
+            d = db.scalar(select(EnDict).where(EnDict.user_id == user.id, EnDict.key == k[:80]))
+        if d is not None:
+            have[k] = d
         return
     if e.get("context"):  # explicação completa: completa o que faltava (uma palavra básica guardada só com a tradução ganha o resto)
         if not d.pos:
@@ -677,7 +926,7 @@ def _prep_ai(rows: list[EnSentence], known: list[str]) -> list[dict]:
     for i, r in enumerate(rows):
         lines.append(f"{i + 1}. {r.en}" + (f"\n   (tradução: {r.pt})" if r.pt else "\n   (sem tradução: traduza)"))
     extra = 'Nas frases "sem tradução", traduza a frase inteira para o português do Brasil, de forma natural, no campo "pt" (nas outras, "pt": "").' if need_pt else ""
-    data = ai._gemini(PREP % (", ".join(known[:150]) or "(nenhuma)", extra, '"pt": "", ' if need_pt else "", len(rows), "\n".join(lines)))
+    data = ai._gemini(fast=True, prompt=PREP % (", ".join(known[:150]) or "(nenhuma)", extra, '"pt": "", ' if need_pt else "", len(rows), "\n".join(lines)))
     items = data.get("s") if isinstance(data, dict) else None
     if not isinstance(items, list):
         raise ai.AIError("A IA devolveu as palavras fora do formato. Tente de novo.", "ilegivel")
@@ -1011,6 +1260,7 @@ def sentence_retranslate(sid: int, db: Session = Depends(get_db), user: User = D
 
 class WordIn(BaseModel):
     word: str = Field(min_length=1, max_length=80)
+    peek: bool = False  # só o que já está salvo (na frase ou no dicionário), sem chamar a IA
 
 
 def _wkey(w: str) -> str:
@@ -1030,6 +1280,8 @@ def word_lookup(sid: int, body: WordIn, db: Session = Depends(get_db), user: Use
         d = have.get(k)
         if d:
             cache[k] = {"word": d.word or k, "ipa": d.ipa, "pos": d.pos, "meaning": d.meaning, "context": "", "dict": True}
+        elif body.peek:
+            return {"found": False}
         else:
             try:
                 cache[k] = _lookup(k, s.en)
@@ -1065,6 +1317,7 @@ def _word_out(db: Session, user: User, e: dict, k: str) -> dict:
     d = {"word": e.get("word") or k, "ipa": e.get("ipa", ""), "pos": e.get("pos", ""), "meaning": e.get("meaning", ""),
          "context": e.get("context", ""), "dict": bool(e.get("dict"))}
     d["saved"] = _find_word(db, user, d["word"]) is not None
+    d["found"] = True
     return d
 
 

@@ -44,7 +44,7 @@ def migrate() -> None:
                    ("origin", "VARCHAR(10) NOT NULL DEFAULT 'ia'")],
     }
     if insp.has_table("en_texts"):
-        adds["en_texts"] = [("undo_json", "TEXT NOT NULL DEFAULT ''")]
+        adds["en_texts"] = [("undo_json", "TEXT NOT NULL DEFAULT ''"), ("collection_id", "INTEGER REFERENCES en_collections(id) ON DELETE SET NULL"), ("ord", "INTEGER NOT NULL DEFAULT 0")]
     if insp.has_table("en_sentences"):
         adds["en_sentences"] = [("aud", "VARCHAR(32) NOT NULL DEFAULT ''"), ("map_json", "TEXT NOT NULL DEFAULT '{}'")]
     with engine.begin() as cx:

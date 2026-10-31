@@ -245,6 +245,16 @@ class Media(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class EnCollection(Base):
+    """Coleção do Inglês: junta textos do mesmo curso ou livro, em ordem."""
+    __tablename__ = "en_collections"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    color: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class EnText(Base):
     """Texto do módulo Inglês, dividido em frases. Pode vir colado, de PDF ou de uma Fonte de matéria."""
     __tablename__ = "en_texts"
@@ -257,7 +267,25 @@ class EnText(Base):
     seen: Mapped[int] = mapped_column(Integer, default=0)  # maior frase já alcançada
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    undo_json: Mapped[str] = mapped_column(Text, default="")  # frases antes do último juntar/dividir/apagar (para o Desfazer)
+    undo_json: Mapped[str] = mapped_column(Text, default="")
+    collection_id: Mapped[int | None] = mapped_column(ForeignKey("en_collections.id", ondelete="SET NULL"), nullable=True, index=True)
+    ord: Mapped[int] = mapped_column(Integer, default=0)  # posição dentro da coleção  # frases antes do último juntar/dividir/apagar (para o Desfazer)
+
+
+class EnAudio(Base):
+    """Áudio de lição do Inglês (ex.: o mp3 que vem com o PDF). Fica numa coleção (ou solto) e pode estar ligado a um texto."""
+    __tablename__ = "en_audios"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    media_id: Mapped[str] = mapped_column(String(32), ForeignKey("media.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(255))
+    collection_id: Mapped[int | None] = mapped_column(ForeignKey("en_collections.id", ondelete="SET NULL"), nullable=True, index=True)
+    text_id: Mapped[int | None] = mapped_column(ForeignKey("en_texts.id", ondelete="SET NULL"), nullable=True, index=True)
+    ord: Mapped[int] = mapped_column(Integer, default=0)  # posição dentro da coleção (ou entre os soltos)
+    dur: Mapped[float] = mapped_column(Float, default=0)  # duração em segundos
+    pos: Mapped[float] = mapped_column(Float, default=0)  # onde parou (segundos)
+    done: Mapped[bool] = mapped_column(Boolean, default=False)  # já ouviu até o fim alguma vez
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class EnSentence(Base):

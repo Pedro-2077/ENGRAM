@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Ico } from "../components";
+import { lesson } from "./lesson";
 
 const SPK = "M4 10v4h4l5 4V6L8 10z M16.5 9a4 4 0 0 1 0 6 M19 6.5a7.5 7.5 0 0 1 0 11";
 export const canSpeak = () => typeof window !== "undefined" && "speechSynthesis" in window;
@@ -22,6 +23,7 @@ export function speakEn(text: string, rate = 1, onEnd?: () => void): void {
   u.rate = rate;
   u.onend = () => onEnd?.();
   u.onerror = () => onEnd?.();
+  lesson.pause();
   s.speak(u);
 }
 export const stopSpeak = () => { if (canSpeak()) window.speechSynthesis.cancel(); };

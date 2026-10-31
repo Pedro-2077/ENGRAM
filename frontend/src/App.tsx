@@ -18,6 +18,7 @@ import { Exam } from "./pages/Exam";
 import { Notebook } from "./pages/Notebook";
 import { Ingles } from "./pages/Ingles";
 import { InglesTexto } from "./pages/InglesTexto";
+import { LessonBar } from "./en/Audios";
 import { InglesEditar } from "./pages/InglesEditar";
 import { AvatarDefs } from "./profile/Avatar";
 import { Excluida } from "./profile/Excluida";
@@ -151,7 +152,7 @@ export function App() {
             {route.name === "organizar" && <Organizar />}
             {route.name === "fonte" && <SourcePage id={route.id} />}
             {route.name === "estudar" && <Study key={(route.sourceId ?? 0) + "-" + (route.materiaId ?? 0) + (route.deck ?? "")} sourceId={route.sourceId} materiaId={route.materiaId} deck={route.deck} />}
-            {route.name === "ingles" && <Ingles tab={route.tab} />}
+            {route.name === "ingles" && <Ingles tab={route.tab} col={route.col} />}
             {route.name === "ingles-texto" && <InglesTexto key={route.id} id={route.id} />}
             {route.name === "ingles-editar" && <InglesEditar key={route.id} id={route.id} idx={route.idx} />}
             {route.name === "questoes" && <Practice key={route.sourceId ?? 0} sourceId={route.sourceId} />}
@@ -162,6 +163,7 @@ export function App() {
             {route.name === "config" && <Settings area={route.area} onLogout={logout} username={me?.username || ""} />}
           </div>
         </main>
+        <LessonBar />
         <nav className="tabbar" aria-label="Principal">
           {nav.map((n) => (
             <button key={n.id} className={active === n.id ? "on" : ""} onClick={() => go(n.path)}>

@@ -97,8 +97,9 @@ def drop_unused(db: Session, ids: set[str]) -> None:
     for (mj,) in db.execute(select(Flashcard.media_json).where(Flashcard.media_json.contains('"'))):
         for v in json.loads(mj or "{}").values():
             used.add(v)
-    from .models import EnSentence, EnText
+    from .models import EnAudio, EnSentence, EnText
     used |= {a for (a,) in db.execute(select(EnSentence.aud).where(EnSentence.aud.in_(ids)))}
+    used |= {a for (a,) in db.execute(select(EnAudio.media_id).where(EnAudio.media_id.in_(ids)))}
     for mid in ids - used:  # guardado para o Desfazer de juntar/dividir/apagar frase
         if db.scalar(select(EnText.id).where(EnText.undo_json.contains(mid)).limit(1)):
             used.add(mid)
