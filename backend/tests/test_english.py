@@ -389,3 +389,31 @@ def test_par_marks_api_delete_undo(client, auth):
     assert [s["par"] for s in m["sentences"]] == [True, True, False]
     sp = client.post(f"/api/en/sentences/{m['sentences'][0]['id']}/split", json={"en_at": 3}, headers=auth).json()
     assert [s["par"] for s in sp["sentences"]] == [True, False, True, False]
+
+
+def test_collection_book_and_phrase(client, auth):
+    col = client.post("/api/en/collections", json={"name": "Livro"}, headers=auth).json()
+    a = client.post("/api/en/texts", json={"title": "A", "text": "One two three. Four five six.\n\nSeven eight nine. Ten eleven twelve.", "collection_id": col["id"]}, headers=auth).json()["text"]
+    b = client.post("/api/en/texts", json={"title": "B", "text": "The farmer has a small house near the river. He walks to the field.", "collection_id": col["id"]}, headers=auth).json()["text"]
+    bk = client.get(f"/api/en/collections/{col['id']}/book", headers=auth).json()["chapters"]
+    assert [c["text"]["title"] for c in bk] == ["A", "B"]
+    assert [s["par"] for s in bk[0]["sentences"]] == [True, False, True, False] and bk[0]["sentences"][0]["pt"] == ""
+    assert not bk[0]["text"]["opened"] and not bk[1]["text"]["opened"]  # ler como livro não marca como aberto
+    assert client.get("/api/en/collections/99999/book", headers=auth).status_code == 404
+    sid = bk[1]["sentences"][0]["id"]
+    r = client.post(f"/api/en/sentences/{sid}/phrase", json={"text": "a small house"}, headers=auth).json()
+    assert r["pt"] == "(tradução de a small house)" and r["cached"] is False
+    r = client.post(f"/api/en/sentences/{sid}/phrase", json={"text": "A  small   house!"}, headers=auth).json()
+    assert r["cached"] is True and r["pt"] == "(tradução de a small house)"  # mesma frase, mesmo trecho: não chama a IA de novo
+    assert client.post(f"/api/en/sentences/{sid}/phrase", json={"text": "near the river", "peek": True}, headers=auth).json() == {"found": False}
+    assert client.post(f"/api/en/sentences/{sid}/phrase", json={"text": "farmer"}, headers=auth).status_code == 400
+    assert client.post(f"/api/en/sentences/{sid}/phrase", json={"text": "one two three four five six seven eight nine ten eleven twelve thirteen"}, headers=auth).status_code == 422
+    sv = client.post(f"/api/en/sentences/{sid}/save-word", json={"word": "a small house"}, headers=auth).json()
+    assert sv["card"]["front"] == "a small house" and sv["card"]["back"].startswith("(tradução de") and sv["existed"] is False
+    assert client.post(f"/api/en/sentences/{sid}/save-word", json={"word": "a small house"}, headers=auth).json()["existed"] is True
+    assert client.post(f"/api/en/sentences/{sid}/save-word", json={"word": "never asked"}, headers=auth).status_code == 400
+    # outra pessoa não vê a coleção nem a frase
+    other = client.post("/api/auth/register", json={"name": "Z", "username": "zz_other", "email": "z@x.com", "password": "abcdef"}).json()["token"]
+    h2 = {"Authorization": "Bearer " + other}
+    assert client.get(f"/api/en/collections/{col['id']}/book", headers=h2).status_code == 404
+    assert client.post(f"/api/en/sentences/{sid}/phrase", json={"text": "a small house"}, headers=h2).status_code == 404

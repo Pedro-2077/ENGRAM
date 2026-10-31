@@ -567,6 +567,19 @@ def collection_create(body: ColIn, db: Session = Depends(get_db), user: User = D
     return _col_out(c)
 
 
+@router.get("/collections/{cid}/book")
+def collection_book(cid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """A coleção inteira para o modo "Só inglês": cada texto com suas frases (inglês, tradução salva, marca de parágrafo, termos mapeados).
+    Não marca os textos como abertos: ler como livro não muda o "Novo"."""
+    c = _own_col(db, user, cid)
+    ts = db.scalars(select(EnText).where(EnText.collection_id == c.id, EnText.user_id == user.id).order_by(EnText.ord, EnText.id)).all()
+    out = []
+    for t in ts:
+        rows = _rows(db, t)
+        out.append(dict(text=_text_out(db, t), sentences=[dict(id=r.id, idx=r.idx, en=r.en, pt=r.pt, par=bool(r.par), terms=_map(r).get("terms") or []) for r in rows]))
+    return dict(chapters=out)
+
+
 @router.patch("/collections/{cid}")
 def collection_patch(cid: int, body: ColPatch, db: Session = Depends(get_db), user: User = Depends(current_user)):
     c = _own_col(db, user, cid)
@@ -1307,7 +1320,7 @@ def sentence_retranslate(sid: int, db: Session = Depends(get_db), user: User = D
 
 
 class WordIn(BaseModel):
-    word: str = Field(min_length=1, max_length=80)
+    word: str = Field(min_length=1, max_length=200)
     peek: bool = False  # só o que já está salvo (na frase ou no dicionário), sem chamar a IA
 
 
@@ -1339,6 +1352,54 @@ def word_lookup(sid: int, body: WordIn, db: Session = Depends(get_db), user: Use
         s.words_json = json.dumps(cache, ensure_ascii=False)
         db.commit()
     return _word_out(db, user, cache[k], k)
+
+
+PHRASE = """Traduza para o português do Brasil o trecho em inglês "%s", que aparece NESTA frase:
+"%s"
+Responda APENAS com JSON: {"pt": "tradução natural do trecho, como ele é usado nesta frase"}"""
+PHRASE_MAX = 12
+
+
+def _phrase_tr(text: str, sentence: str) -> str:
+    if settings.ai_provider == "mock":
+        return "(tradução de " + text + ")"
+    d = ai._gemini(PHRASE % (text, sentence), fast=True)
+    pt = ai._s(d.get("pt")) if isinstance(d, dict) else ""
+    if not pt:
+        raise ai.AIError("A IA não traduziu o trecho. Tente de novo.", "ilegivel")
+    return pt[:300]
+
+
+class PhraseIn(BaseModel):
+    text: str = Field(min_length=1, max_length=200)
+    peek: bool = False
+
+
+@router.post("/sentences/{sid}/phrase")
+def phrase_lookup(sid: int, body: PhraseIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Tradução de um trecho de uma frase (2 a 12 palavras). Fica guardada na própria frase: a segunda vez não chama a IA."""
+    s, _ = _own_sentence(db, user, sid)
+    k = re.sub(r"\s+", " ", _wkey(body.text)).strip()
+    n = len(k.split())
+    if n < 2:
+        raise HTTPException(400, "Escolha um trecho com duas palavras ou mais.")
+    if n > PHRASE_MAX:
+        raise HTTPException(422, "Escolha um trecho menor (até %d palavras) ou a frase inteira." % PHRASE_MAX)
+    cache = _words(s)
+    key = "ph:" + k[:150]
+    text = re.sub(r"\s+", " ", body.text).strip()
+    if isinstance(cache.get(key), dict) and cache[key].get("pt"):
+        return dict(pt=cache[key]["pt"], cached=True, text=text)
+    if body.peek:
+        return dict(found=False)
+    try:
+        pt = _phrase_tr(text, s.en)
+    except ai.AIError as e:
+        raise ai_http(e)
+    cache[key] = {"pt": pt, "text": text}
+    s.words_json = json.dumps(cache, ensure_ascii=False)
+    db.commit()
+    return dict(pt=pt, cached=False, text=text)
 
 
 @router.post("/sentences/{sid}/explain")
@@ -1379,14 +1440,15 @@ def word_save(sid: int, body: WordIn, db: Session = Depends(get_db), user: User 
     """Guarda em Palavras a palavra já explicada nesta frase (vira um cartão com a frase de exemplo)."""
     s, _ = _own_sentence(db, user, sid)
     k = _wkey(body.word)
-    info = json.loads(s.words_json or "{}").get(k)
-    if not info:
+    cache = json.loads(s.words_json or "{}")
+    info = cache.get(k) or cache.get("ph:" + re.sub(r"\s+", " ", k).strip())
+    if not isinstance(info, dict) or not info:
         raise HTTPException(400, "Toque na palavra primeiro para ver o significado.")
-    word = info.get("word") or k
+    word = info.get("word") or info.get("text") or k
     old = _find_word(db, user, word)
     if old:
         return dict(card=_card_out(old, "Inglês"), existed=True)
-    c = Flashcard(user_id=user.id, deck="en", origin="texto", front=word, back=info.get("meaning", ""), topic=s.en[:255])
+    c = Flashcard(user_id=user.id, deck="en", origin="texto", front=word, back=info.get("meaning") or info.get("pt") or "", topic=s.en[:255])
     db.add(c)
     db.commit()
     db.refresh(c)

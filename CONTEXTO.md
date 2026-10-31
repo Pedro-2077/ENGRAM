@@ -30,7 +30,7 @@ Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
 5. Commit no PC dele: `git -c user.name="Pedro" -c user.email="pedronit2016@gmail.com" add -A && git ... commit -qm "..."`.
    Não há permissão de apagar: depois do commit, mover `.git/HEAD.lock` e `.git/objects/maintenance.lock` para `.git/stale-...` (mv, não rm).
    Arquivos a apagar vão para `../_to_delete` com mv.
-6. Última entrega: **d70** (próxima: d71). d69 tirou o botão "Ouvir a lição inteira" do leitor; d70 trouxe a aba "Só inglês".
+6. Última entrega: **d71** (próxima: d72). d69 tirou o botão "Ouvir a lição inteira" do leitor; d70 trouxe a aba "Só inglês"; d71 refez a aba como livro da coleção inteira.
 
 ## Mockups
 - Kit completo (geradores Python, simulador `hz/support.js`, prints) está em `D:\APP de Estudo\mockup-kit.tar.gz`.
@@ -41,7 +41,7 @@ Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
 - Testar no simulador: `python3 -m http.server 8790` dentro de `hz` + Playwright; matar com `pkill -f "http.server 8790"` **num comando sozinho**.
 - Publicar: `mcp__claude-artifacts__publish_files` (slug acima, `base_version` do `get_artifact`), arquivos `project/X.dc.html` + `project/canvas.json`
   (ler o canvas.json atual antes). Quadros em x=7650 (desktop 1440×900) e x=9170 (celular 390×844), um abaixo do outro a cada 1000 de y.
-  Último: v17 em y=68901 (v15 e v16 acima dele).
+  Último: v18 em y=69901 (v15, v16 e v17 acima dele); o v18 é o que foi implementado no d71.
 - Pegadinha: a regra `.ex-li:has(.menu){z-index:6}` deixa menus atrás do fundo escuro no mockup → sobrescrever com `.aw .ex-li:has(.menu){z-index:32}`.
 - Servidor de teste do app: `AI_PROVIDER=mock DATABASE_URL=sqlite:///x.db uvicorn app.main:app --port 8771` em segundo plano;
   matar com `pkill -f "port 8771"` sozinho (sai com 144, normal).
@@ -51,7 +51,7 @@ Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
   dicionário por usuário (`EnDict`), explicar, mapear frase (termos + tempos do áudio), Desfazer (juntar/dividir/apagar),
   coleções (`EnCollection`), **áudios das lições** (`EnAudio`: `/audios`, upload até 80 MB, ordem, onde parou, ligado a texto).
 - `app/ai.py`: cadeia Gemini → NVIDIA; `fast=True` = sem "pensar" no 2.5 Flash e espera curta.
-- **Só inglês** (d70): aba da coleção (Textos | Áudios | Só inglês) com `en/Book.tsx` — o inglês do texto corrido como livro, sem tradução nem IA; tocar na palavra usa `enWordPeek`/`enWord`; fim do texto manda as palavras consultadas para Palavras (`enSaveWord`); guarda onde parou em `pos` (mesmo campo do Estudar). Parágrafos: coluna `par` em `en_sentences` (migração em `db.migrate`), marcada por `parse_marked` no formato "parágrafos" e em texto comum com linha em branco; sem marcas o front junta de 4 em 4 frases. Continuar na coleção abre o Estudar, nunca o livro. Tamanho da letra e fundo (Escuro/Papel) ficam no localStorage.
+- **Só inglês** (d70, refeito no d71): aba da coleção (Textos | Áudios | Só inglês) com `en/Book.tsx` — a coleção inteira como um livro (cada texto é um capítulo; Índice para pular), em **Rolar** ou **Páginas** (colunas CSS: 2 no computador, 1 no celular, sem animação, estilo Kindle). Só inglês; a **tradução vem desligada** (Aa › Tradução). Ligada: toque numa palavra (`enWordPeek`/`enWord`) ou arraste sobre um trecho (sempre fecha em palavras inteiras); frase(s) inteira(s) mostram o `pt` já salvo, trecho usa o mapeamento da frase ou `POST /en/sentences/{sid}/phrase` (guarda em `words_json["ph:..."]`, não repete a chamada), frase sem `pt` mostra Traduzir (`enTranslate`). Backend: `GET /en/collections/{cid}/book` (não marca como aberto). Fim do livro manda as palavras e trechos consultados para Palavras (`enSaveWord`). Guarda onde parou em `pos` (mesmo campo do Estudar; capítulos já passados viram lidos). Parágrafos: coluna `par` em `en_sentences`, marcada por `parse_marked`; sem marcas o front junta de 4 em 4 frases. ⓘ fica ao lado do título da coleção (`ColInfo` em `Ingles.tsx`). Palavras são `span` sem `role=button` de propósito: com `role`/`tabindex` o navegador não deixa selecionar por arrasto. Letra, fundo, tradução e modo ficam no localStorage (`engram.book.*`). Continuar na coleção abre sempre o Estudar.
 - Frontend: `pages/Ingles.tsx` (abas Textos/Palavras/Áudios, coleções), `pages/InglesTexto.tsx` (leitor; "Ouvir a lição inteira"),
   `pages/InglesEditar.tsx` (Editar texto), `en/MapSentence.tsx`, `en/player.ts` (áudio da frase), `en/lesson.ts` + `en/Audios.tsx`
   (tocador das lições, fixo embaixo, guarda onde parou, Media Session).

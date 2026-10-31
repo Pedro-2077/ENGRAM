@@ -175,8 +175,8 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
     ) : (
       <ColPage c={c} texts={texts.filter((t) => t.collection_id === c.id).sort((a, b) => a.ord - b.ord)} menu={(t) => textMenu(t)}
         ctab={ctab} setCtab={setCtab} audN={audsOf(c.id).length}
-        bookPane={<Book key={c.id} texts={texts.filter((t) => t.collection_id === c.id).sort((a, b) => a.ord - b.ord)} say={say}
-          onPatched={(u) => setTexts((ts) => ts && ts.map((x) => (x.id === u.id ? { ...x, ...u } : x)))} onList={() => setCtab("t")} />}
+        bookPane={<Book key={c.id} cid={c.id} texts={texts.filter((t) => t.collection_id === c.id).sort((a, b) => a.ord - b.ord)} say={say}
+          onPatched={(u) => setTexts((ts) => ts && ts.map((x) => (x.id === u.id ? { ...x, ...u } : x)))} />}
         audPane={(() => { const x = audList(c.id, true); return (
           <>
             <div className="row" style={{ gap: 8, justifyContent: "space-between" }}>
@@ -644,7 +644,13 @@ function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, 
       <div className="cm-top">
         <div className="row" style={{ gap: 10, flexWrap: "nowrap", minWidth: 0 }}>
           <span className="ex-cic big" style={{ background: COLC[c.color % COLC.length] }}><Ico d={FOLD} s={22} /></span>
-          <div style={{ minWidth: 0 }}><h1 className="en-h1">{c.name}</h1><p className="mu ex-sub">{plural(texts.length, "texto", "textos")} · {done} {done === 1 ? "concluído" : "concluídos"}</p></div>
+          <div style={{ minWidth: 0 }}>
+            <div className="row" style={{ gap: 4, flexWrap: "nowrap", alignItems: "center", minWidth: 0 }}>
+              <h1 className="en-h1" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{c.name}</h1>
+              <ColInfo ctab={ctab} />
+            </div>
+            <p className="mu ex-sub">{plural(texts.length, "texto", "textos")} · {done} {done === 1 ? "concluído" : "concluídos"}</p>
+          </div>
         </div>
         <Dots label={"Mais ações de " + c.name} items={[{ label: "Renomear...", onClick: onRen }, { label: "Apagar coleção...", sub: "os textos não são apagados", danger: true, onClick: onDel }]} />
       </div>
@@ -682,6 +688,32 @@ function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, 
       <p className="mu ex-tip">Use ↑ ↓ para pôr os textos na ordem das lições. O botão de continuar abre sempre o próximo que você ainda não terminou.</p>
       </>}
     </div>
+  );
+}
+
+/** ⓘ ao lado do título da coleção: explica as três abas. */
+function ColInfo({ ctab }: { ctab: "t" | "a" | "b" }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const h = (ev: PointerEvent) => { if (!(ev.target as Element).closest(".lv-info, .infob")) setOpen(false); };
+    const k = (ev: KeyboardEvent) => { if (ev.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", h);
+    window.addEventListener("keydown", k);
+    return () => { document.removeEventListener("pointerdown", h); window.removeEventListener("keydown", k); };
+  }, [open]);
+  return (
+    <span className="ex-mw">
+      <button type="button" className="infob" aria-label="Como funciona a coleção" aria-expanded={open} onClick={() => setOpen(!open)}><Ico d={IC.info} s={20} /></button>
+      {open && (
+        <div className="menu ex-menu lv-info" role="dialog">
+          <p style={{ margin: 0 }}><b>Textos</b> · o Continuar abre o próximo texto no Estudar, frase por frase.</p>
+          <p style={{ margin: 0 }}><b>Áudios</b> · as lições em áudio da coleção, com o tocador embaixo.</p>
+          <p style={{ margin: 0 }}><b>Só inglês</b> · a coleção inteira como um livro, só em inglês, em rolagem ou em páginas. Para ver significados, ligue a tradução em Aa: aí dá para tocar numa palavra ou arrastar sobre um trecho. O que já foi traduzido é reaproveitado, sem pedir de novo.</p>
+          {ctab === "b" && <p className="mu" style={{ margin: 0 }}>Os textos sem parágrafos marcados foram organizados sozinhos.</p>}
+        </div>
+      )}
+    </span>
   );
 }
 
