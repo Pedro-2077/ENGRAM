@@ -181,7 +181,7 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
               <button type="button" className="btn2" onClick={() => setAddAud(c.id)}><Ico d={IC.plus} s={16} />Adicionar áudio</button>
             </div>
             {x.l.length ? x.el : <p className="mu ex-empty">Nenhum áudio nesta coleção ainda.</p>}
-            <p className="mu ex-tip">Ligue cada áudio ao texto da lição: no leitor aparece “Ouvir a lição inteira”. Áudios sem texto, como exercícios, também podem ficar aqui. O “Ouvir tudo” toca na ordem de ↑ ↓.</p>
+            <p className="mu ex-tip">Ligue cada áudio ao texto da lição: ele aparece na lista com o nome do texto. Áudios sem texto, como exercícios, também podem ficar aqui. O “Ouvir tudo” toca na ordem de ↑ ↓.</p>
           </>
         ); })()}
         onAdd={() => setAddTo(c)} onRen={() => setRenC(c)} onDel={() => setDelC(c)}

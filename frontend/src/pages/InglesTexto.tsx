@@ -8,7 +8,6 @@ import { Player, usePlayer } from "../en/player";
 import { TERM_COLORS } from "../en/MapSentence";
 import { autoAlign } from "../en/align";
 import { mmss } from "../cards/CardMedia";
-import { fmt, lesson, useLesson } from "../en/lesson";
 
 const SPK = "M4 10v4h4l5 4V6L8 10z M16.5 9a4 4 0 0 1 0 6 M19 6.5a7.5 7.5 0 0 1 0 11";
 const BOOKM = "M6 3h12v18l-6-4-6 4z";
@@ -103,7 +102,6 @@ export function InglesTexto({ id }: { id: number }) {
   }, [autoKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const plTimes = s ? (s.times.some((x) => x !== null) ? s.times : autoT[autoKey] || []) : [];
   const pl = usePlayer(s?.en || "", s?.aud || "", rate, plTimes);
-  const ls = useLesson();
   const speaking = pl.on;
 
   // trocar de frase: limpa o que era da frase anterior e guarda onde parou
@@ -451,14 +449,6 @@ export function InglesTexto({ id }: { id: number }) {
   return (
     <div className="en-page stack" style={{ gap: 18 }}>
       {header}
-      {text.lesson && (() => {
-        const la = text.lesson, cur = !!ls && ls.q[ls.i]?.id === la.id;
-        return (
-          <button type="button" className="btn2 ap-lesson" onClick={() => { if (cur) { lesson.toggle(); return; } pl.stop(); lesson.play([{ ...la, group: "" }], 0); }}>
-            <Ico d={cur && ls!.on ? "M7 6h3v12H7z M14 6h3v12h-3z" : "M8 5v14l11-7z"} s={15} />{cur && ls!.on ? "Pausar a lição" : cur ? "Continuar a lição" : "Ouvir a lição inteira"} {!!la.dur && <span className="mu">· {fmt(la.dur)}</span>}
-          </button>
-        );
-      })()}
       <div className="study-wrap">
         <div className="tabs" role="tablist" aria-label="Modo">
           <button role="tab" aria-selected={tab === "ler"} className={tab === "ler" ? "on" : ""} onClick={() => { setTab("ler"); setRes(null); setTyped(""); pl.stop(); }}>Ler</button>

@@ -938,7 +938,6 @@ body.focus-mode .mw-root, body.focus-mode .mw-root.mob { height: calc(100dvh - 2
 .ap-pl.on{background:var(--ac);border-color:var(--ac);color:#fff}
 .ap-ln{color:var(--act)}.ap-ln svg{vertical-align:-2px;margin-right:3px}
 .ap-gh{justify-content:space-between;margin-top:6px}.ap-all{display:inline-flex;align-items:center;gap:5px;font-size:13px}
-.ap-lesson{align-self:flex-start;display:inline-flex!important;align-items:center;gap:6px}
 .ap-dock{position:fixed;bottom:16px;left:248px;right:0;z-index:30;display:flex;justify-content:center;padding:0 24px;pointer-events:none}.shell:has(.side.rail) .ap-dock{left:68px}
 .ap-dock .ap-bar{width:min(880px,100%)}
 body.has-ap .main{padding-bottom:120px}

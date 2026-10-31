@@ -200,7 +200,7 @@ export function LinkDlg({ a, texts, onClose, onDone }: { a: EnAudio; texts: EnTe
     <div className="overlay" onClick={() => !busy && onClose()}>
       <div className="dialog cm-dlg panel stack" role="dialog" aria-modal="true" aria-label="Ligar a um texto" onClick={(e) => e.stopPropagation()}>
         <h2>Ligar “{a.name}” a um texto</h2>
-        <p className="mu" style={{ margin: 0, fontSize: 13 }}>No leitor desse texto aparece “Ouvir a lição inteira”.</p>
+        <p className="mu" style={{ margin: 0, fontSize: 13 }}>Na lista de áudios aparece a qual texto ele pertence.</p>
         <div className="ex-pick" role="radiogroup">
           {opts.map((t) => <label key={t.id} className="ex-pk"><input type="radio" name="lk" checked={to === t.id} onChange={() => setTo(t.id)} /><span><b>{t.title}</b></span></label>)}
           <label className="ex-pk"><input type="radio" name="lk" checked={!to} onChange={() => setTo(0)} /><span><b>Nenhum texto</b><span className="mu">fica só na lista de áudios</span></span></label>
