@@ -179,14 +179,12 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
           onPatched={(u) => setTexts((ts) => ts && ts.map((x) => (x.id === u.id ? { ...x, ...u } : x)))} />}
         audPane={(() => { const x = audList(c.id, true); return (
           <>
-            <div className="row" style={{ gap: 8, justifyContent: "space-between" }}>
-              <button type="button" className="btn ex-cont" disabled={!x.l.length} onClick={() => lesson.play(x.q, 0)}><Ico d={PLAY} s={15} />Ouvir tudo</button>
-              <button type="button" className="btn2" onClick={() => setAddAud(c.id)}><Ico d={IC.plus} s={16} />Adicionar áudio</button>
-            </div>
             {x.l.length ? x.el : <p className="mu ex-empty">Nenhum áudio nesta coleção ainda.</p>}
             <p className="mu ex-tip">Ligue cada áudio ao texto da lição: ele aparece na lista com o nome do texto. Áudios sem texto, como exercícios, também podem ficar aqui. O “Ouvir tudo” toca na ordem de ↑ ↓.</p>
           </>
         ); })()}
+        audPlay={(() => { const x = audList(c.id, true); return x.l.length ? () => lesson.play(x.q, 0) : null; })()}
+        onAddAud={() => setAddAud(c.id)}
         onAdd={() => setAddTo(c)} onRen={() => setRenC(c)} onDel={() => setDelC(c)}
         onOrder={async (ids) => {
           setTexts((ts) => ts && ts.map((t) => (ids.includes(t.id) ? { ...t, ord: ids.indexOf(t.id) } : t)));
@@ -632,7 +630,7 @@ function ColCard({ c, texts, onRen, onDel, onAdd }: { c: EnCollection; texts: En
   );
 }
 
-function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, audN, audPane, bookPane }: { c: EnCollection; texts: EnText[]; menu: (t: EnText) => { label: string; sub?: string; danger?: boolean; onClick: () => void }[]; onAdd: () => void; onRen: () => void; onDel: () => void; onOrder: (ids: number[]) => void; ctab: "t" | "a" | "b"; setCtab: (t: "t" | "a" | "b") => void; audN: number; audPane: ReactNode; bookPane: ReactNode }) {
+function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, audN, audPane, bookPane, audPlay, onAddAud }: { audPlay: (() => void) | null; onAddAud: () => void; c: EnCollection; texts: EnText[]; menu: (t: EnText) => { label: string; sub?: string; danger?: boolean; onClick: () => void }[]; onAdd: () => void; onRen: () => void; onDel: () => void; onOrder: (ids: number[]) => void; ctab: "t" | "a" | "b"; setCtab: (t: "t" | "a" | "b") => void; audN: number; audPane: ReactNode; bookPane: ReactNode }) {
   const done = texts.filter(isFin).length;
   const fr = texts.reduce((a, t) => a + t.n, 0);
   const rd = texts.reduce((a, t) => a + (isFin(t) ? t.n : t.pos + (isNew(t) ? 0 : 1)), 0);
@@ -652,21 +650,24 @@ function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, 
             <p className="mu ex-sub">{plural(texts.length, "texto", "textos")} · {done} {done === 1 ? "concluído" : "concluídos"}</p>
           </div>
         </div>
-        <Dots label={"Mais ações de " + c.name} items={[{ label: "Renomear...", onClick: onRen }, { label: "Apagar coleção...", sub: "os textos não são apagados", danger: true, onClick: onDel }]} />
+        <div className="row" style={{ gap: 8, flexWrap: "nowrap", flex: "0 0 auto" }}>
+          {ctab !== "b" && <button className="btn en-add" aria-label={ctab === "a" ? "Adicionar áudio" : "Adicionar textos"} onClick={ctab === "a" ? onAddAud : onAdd}><Ico d={IC.plus} s={16} /><span className="cm-bl">{ctab === "a" ? "Áudio" : "Texto"}</span></button>}
+          <Dots label={"Mais ações de " + c.name} items={[{ label: "Renomear...", onClick: onRen }, { label: "Apagar coleção...", sub: "os textos não são apagados", danger: true, onClick: onDel }]} />
+        </div>
       </div>
       {ctab !== "b" && <div className="en-pg big"><i style={{ width: (fr ? Math.round((rd / fr) * 100) : 0) + "%" }} /></div>}
       {ctab !== "b" && nx && <p className="ex-next">{isFin(nx) ? "Tudo lido. Que tal revisar?" : `Próximo: ${nx.title} · ${statusOf(nx)}`}</p>}
+      <div className="ex-cbar">
       <div className="tabs ex-ctabs" role="tablist" aria-label="Conteúdo da coleção">
         <button role="tab" aria-selected={ctab === "t"} className={ctab === "t" ? "on" : ""} onClick={() => setCtab("t")}>Textos · {texts.length}</button>
         <button role="tab" aria-selected={ctab === "a"} className={ctab === "a" ? "on" : ""} onClick={() => setCtab("a")}>Áudios · {audN}</button>
         <button role="tab" aria-selected={ctab === "b"} className={ctab === "b" ? "on" : ""} onClick={() => setCtab("b")}>Só inglês</button>
       </div>
-      {ctab === "b" ? bookPane : ctab === "a" ? audPane : <>
-      <div className="row" style={{ gap: 8, justifyContent: "space-between" }}>
-        {nx ? <button type="button" className="btn ex-cont" onClick={() => openText(nx)}>{ctaOf(nx)} ›</button> : <span />}
-        <button type="button" className="btn2" onClick={onAdd}><Ico d={IC.plus} s={16} />Adicionar textos</button>
+      {ctab === "t" && nx && <button type="button" className="btn ex-cont" onClick={() => openText(nx)}>{ctaOf(nx)} ›</button>}
+      {ctab === "a" && <button type="button" className="btn ex-cont" disabled={!audPlay} onClick={() => audPlay && audPlay()}><Ico d={PLAY} s={15} />Ouvir tudo</button>}
       </div>
-      {texts.length === 0 ? <p className="mu ex-empty">Nenhum texto aqui ainda. Toque em Adicionar textos.</p> : (
+      {ctab === "b" ? bookPane : ctab === "a" ? audPane : <>
+      {texts.length === 0 ? <p className="mu ex-empty">Nenhum texto aqui ainda. Toque em + Texto, no topo.</p> : (
         <div className="ex-ol" role="list">
           {texts.map((t, i) => (
             <div key={t.id} className="ex-li" role="listitem">
@@ -674,7 +675,7 @@ function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, 
               <button type="button" className="ex-lt" onClick={() => openText(t)}>
                 <span className="ex-ltt">{t.title}{isFin(t) ? <span className="badge ok"><Ico d={CHECK} s={12} />Concluído</span> : nx && nx.id === t.id && <span className="badge ex-nb">Próximo</span>}</span>
                 <span className="mu ex-meta">{plural(t.n, "frase", "frases")} · {statusOf(t)} · <Ico d={MIC} s={11} /> {t.aud_n}/{t.n}</span>
-                <span className="en-pg"><i style={{ width: pctOf(t) + "%" }} /></span>
+                {!isFin(t) && <span className="en-pg"><i style={{ width: pctOf(t) + "%" }} /></span>}
               </button>
               <span className="ex-ord">
                 <button type="button" className="more" aria-label={`Subir ${t.title}`} disabled={i === 0} onClick={() => swap(i, -1)}><Ico d={UP} s={15} /></button>

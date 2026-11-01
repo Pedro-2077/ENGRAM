@@ -1011,3 +1011,9 @@ body.has-ap .main{padding-bottom:120px}
 .lv-ctx{margin:0;font-size:13px;line-height:1.45;font-weight:400}.lv-note{margin:0;font-size:12px;font-weight:400}
 @media(max-width:600px){.lv-sc{height:calc(100vh - 336px);height:calc(100dvh - 336px)}.ex-ctabs button{font-size:13px;padding:0 4px}.lv-chm{min-width:250px}.lv-sheet{padding:18px 14px 40px}.lv-wc{bottom:calc(74px + env(safe-area-inset-bottom,0px))}.lv-wc.up{bottom:calc(150px + env(safe-area-inset-bottom,0px))}.lv-menu{right:-40px;min-width:240px}.lv-info{min-width:260px;left:-12px!important}
  .lv-pgw{padding:0 26px}.lv-edge{width:26px}.lv-cols{column-count:1}.lv-vp{height:calc(100vh - 446px);height:calc(100dvh - 446px)}.lv-bar .mono{display:none}.lv-chb{padding:0 10px!important}.lv-lay button{padding:0 8px}.lv-bar{gap:8px}.lv-ft span{white-space:nowrap}.lv-ft span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}}
+
+/* coleção: botão principal na linha das abas */
+.ex-cbar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ex-cbar .ex-ctabs{flex:1 1 auto;max-width:420px}
+.ex-cbar>.btn{flex:0 0 auto;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+@media(max-width:600px){.ex-cbar{flex-direction:column;align-items:stretch}.ex-cbar .ex-ctabs{max-width:none}.ex-cbar>.btn{width:100%;justify-content:center}}
