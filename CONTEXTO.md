@@ -30,7 +30,7 @@ Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
 5. Commit no PC dele: `git -c user.name="Pedro" -c user.email="pedronit2016@gmail.com" add -A && git ... commit -qm "..."`.
    Não há permissão de apagar: depois do commit, mover `.git/HEAD.lock` e `.git/objects/maintenance.lock` para `.git/stale-...` (mv, não rm).
    Arquivos a apagar vão para `../_to_delete` com mv.
-6. Última entrega: **d71** (próxima: d72). d69 tirou o botão "Ouvir a lição inteira" do leitor; d70 trouxe a aba "Só inglês"; d71 refez a aba como livro da coleção inteira.
+6. Última entrega: **d72** (próxima: d73). d72 = coleção com menos botões (mockup v19). d69 tirou o botão "Ouvir a lição inteira" do leitor; d70 trouxe a aba "Só inglês"; d71 refez a aba como livro da coleção inteira.
 
 ## Mockups
 - Kit completo (geradores Python, simulador `hz/support.js`, prints) está em `D:\APP de Estudo\mockup-kit.tar.gz`.
@@ -41,7 +41,11 @@ Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
 - Testar no simulador: `python3 -m http.server 8790` dentro de `hz` + Playwright; matar com `pkill -f "http.server 8790"` **num comando sozinho**.
 - Publicar: `mcp__claude-artifacts__publish_files` (slug acima, `base_version` do `get_artifact`), arquivos `project/X.dc.html` + `project/canvas.json`
   (ler o canvas.json atual antes). Quadros em x=7650 (desktop 1440×900) e x=9170 (celular 390×844), um abaixo do outro a cada 1000 de y.
-  Último: v18 em y=69901 (v15, v16 e v17 acima dele); o v18 é o que foi implementado no d71.
+  Último: v19 em y=70901 (Inglês 19 · coleção com menos botões, implementado no d72).
+  Os geradores do v15 ao v18 não estão no kit: para um mockup novo, ler o .dc.html mais recente do canvas (Artifact read com `paths`)
+  e aplicar trocas no HTML pronto (exemplo: `genen19.py`, guardado em `D:\APP de Estudo\mockup-kit-extra`).
+  Se a ferramenta mcp__claude-artifacts não existir, publicar com a ferramenta Artifact: `url` do canvas, `root` = pasta do scratchpad
+  com `project/...`, `file_path` = um dos arquivos, `files` = os outros (canvas.json só quando muda quadro).
 - Pegadinha: a regra `.ex-li:has(.menu){z-index:6}` deixa menus atrás do fundo escuro no mockup → sobrescrever com `.aw .ex-li:has(.menu){z-index:32}`.
 - Servidor de teste do app: `AI_PROVIDER=mock DATABASE_URL=sqlite:///x.db uvicorn app.main:app --port 8771` em segundo plano;
   matar com `pkill -f "port 8771"` sozinho (sai com 144, normal).
