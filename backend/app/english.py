@@ -1357,13 +1357,21 @@ def word_lookup(sid: int, body: WordIn, db: Session = Depends(get_db), user: Use
 PHRASE = """Traduza para o português do Brasil o trecho em inglês "%s", que aparece NESTA frase:
 "%s"
 Responda APENAS com JSON: {"pt": "tradução natural do trecho, como ele é usado nesta frase"}"""
+PHRASE_PT = """A frase em inglês abaixo já tem uma tradução para o português.
+Frase: "%s"
+Tradução: "%s"
+Diga qual pedaço da TRADUÇÃO corresponde ao trecho em inglês "%s". Use as mesmas palavras da tradução, sem inventar outra.
+Se o trecho não tiver um pedaço claro na tradução, traduza o trecho de forma natural, como ele é usado nesta frase.
+Responda APENAS com JSON: {"pt": "o pedaço da tradução que corresponde ao trecho"}"""
 PHRASE_MAX = 12
 
 
-def _phrase_tr(text: str, sentence: str) -> str:
+def _phrase_tr(text: str, sentence: str, pt_sentence: str = "") -> str:
+    """Com a tradução da frase já guardada, a IA só recorta o pedaço certo dela (mesmas palavras); sem ela, traduz o trecho."""
     if settings.ai_provider == "mock":
         return "(tradução de " + text + ")"
-    d = ai._gemini(PHRASE % (text, sentence), fast=True)
+    prompt = PHRASE_PT % (sentence, pt_sentence, text) if pt_sentence.strip() else PHRASE % (text, sentence)
+    d = ai._gemini(prompt, fast=True)
     pt = ai._s(d.get("pt")) if isinstance(d, dict) else ""
     if not pt:
         raise ai.AIError("A IA não traduziu o trecho. Tente de novo.", "ilegivel")
@@ -1393,7 +1401,7 @@ def phrase_lookup(sid: int, body: PhraseIn, db: Session = Depends(get_db), user:
     if body.peek:
         return dict(found=False)
     try:
-        pt = _phrase_tr(text, s.en)
+        pt = _phrase_tr(text, s.en, s.pt or "")
     except ai.AIError as e:
         raise ai_http(e)
     cache[key] = {"pt": pt, "text": text}

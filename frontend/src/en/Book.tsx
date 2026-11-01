@@ -241,11 +241,15 @@ export function Book({ cid, texts, say, onPatched }: { cid: number; texts: EnTex
     // um trecho dentro de uma frase: mapeamento da frase, senão tradução guardada ou 1 chamada
     const s = sid2[sids[0]].s;
     const idxs = ws.map((w) => Number(w.dataset.k)).sort((a, b) => a - b);
-    const term = (s.terms || []).find((t) => t.e.length === idxs.length && [...t.e].sort((a, b) => a - b).every((v, j) => v === idxs[j]));
+    // junta os grupos ligados que ficam inteiros dentro do trecho; se cobrirem todas as palavras, monta a tradução sem IA
+    const sel = new Set(idxs);
+    const inside = (s.terms || []).filter((t) => t.e.length > 0 && t.e.every((v) => sel.has(v)));
+    const covered = new Set(inside.flatMap((t) => t.e));
+    const pIdx = [...new Set(inside.flatMap((t) => t.p))].sort((a, b) => a - b);
     const pw = (s.pt || "").split(/\s+/);
-    if (term && s.pt && term.p.every((j) => pw[j] !== undefined)) {
+    if (s.pt && inside.length && idxs.every((v) => covered.has(v)) && pIdx.length && pIdx.every((j) => pw[j] !== undefined)) {
       tok.current++;
-      setCard({ k: "part", ...base, pt: term.p.map((j) => pw[j]).join(" "), mapped: true, note: "Do mapeamento desta frase, sem pedir à IA." });
+      setCard({ k: "part", ...base, pt: pIdx.map((j) => pw[j]).join(" "), mapped: true, note: "Do mapeamento desta frase, sem pedir à IA." });
       return;
     }
     const my = ++tok.current;
