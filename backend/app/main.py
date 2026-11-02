@@ -14,6 +14,7 @@ from .routes import router
 from .media import router as media_router
 from .english import router as english_router
 from .turmas import router as turmas_router
+from .turma_items import router as turma_items_router
 from .settings_routes import router as settings_router
 from . import app_config, profiles
 from .db import SessionLocal
@@ -56,6 +57,7 @@ app.include_router(settings_router)
 app.include_router(media_router)
 app.include_router(english_router)
 app.include_router(turmas_router)
+app.include_router(turma_items_router)
 
 # Se o frontend foi compilado (frontend/dist), o mesmo servidor entrega o app.
 DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"

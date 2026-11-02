@@ -30,7 +30,7 @@ Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
 5. Commit no PC dele: `git -c user.name="Pedro" -c user.email="pedronit2016@gmail.com" add -A && git ... commit -qm "..."`.
    Não há permissão de apagar: depois do commit, mover `.git/HEAD.lock` e `.git/objects/maintenance.lock` para `.git/stale-...` (mv, não rm).
    Arquivos a apagar vão para `../_to_delete` com mv.
-6. Última entrega: **d75** (próxima: d76). d75 = Turmas parte 2 (mural). d74 = Turmas parte 1. d73 = Só inglês com espaço extra. d72 = coleção com menos botões (mockup v19). d69 tirou o botão "Ouvir a lição inteira" do leitor; d70 trouxe a aba "Só inglês"; d71 refez a aba como livro da coleção inteira.
+6. Última entrega: **d76** (próxima: d77). d76 = Turmas parte 3a (materiais: arquivo e link). d75 = Turmas parte 2 (mural). d74 = Turmas parte 1. d73 = Só inglês com espaço extra. d72 = coleção com menos botões (mockup v19). d69 tirou o botão "Ouvir a lição inteira" do leitor; d70 trouxe a aba "Só inglês"; d71 refez a aba como livro da coleção inteira.
 
 ## Mockups
 - Kit completo (geradores Python, simulador `hz/support.js`, prints) está em `D:\APP de Estudo\mockup-kit.tar.gz`.
@@ -60,7 +60,7 @@ Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
   `pages/InglesEditar.tsx` (Editar texto), `en/MapSentence.tsx`, `en/player.ts` (áudio da frase), `en/lesson.ts` + `en/Audios.tsx`
   (tocador das lições, fixo embaixo, guarda onde parou, Media Session).
 
-## Turmas (APROVADO no mockup "Turmas 4"; **partes 1 (d74) e 2 (d75) implementadas**, partes 3 e 4 ainda não)
+## Turmas (APROVADO no mockup "Turmas 4"; **partes 1 (d74), 2 (d75) e 3a (d76) implementadas**; faltam 3b (matéria/coleção/texto do Inglês) e 4)
 Mockup aprovado: canvas, quadros `Turmas-v4.dc.html` e `Turmas-Mobile-v4.dc.html` (y=74901). Gerador: `D:\APP de Estudo\mockup-kit-extra\genturma4.py`
 (parte do genturma3 → 2 → 1). Ler o HTML do v4 no canvas antes de implementar: é a referência de layout, textos e estados.
 - Menu: item "Turmas" depois de Inglês (barra lateral e barra de baixo no celular).
@@ -93,6 +93,14 @@ Mockup aprovado: canvas, quadros `Turmas-v4.dc.html` e `Turmas-Mobile-v4.dc.html
 - O cartão da lista agora mostra o último aviso ("Ana: Prova na sexta...") ou "Nenhum aviso ainda".
 - Os estilos das Turmas são importados no `main.tsx` **depois** de `styles.css` (se importar dentro de um componente, o CSS geral ganha e quebra o visual).
 - Cartões automáticos de material e atividade no mural (com mensagem opcional) entram nas partes 3 e 4. Falta tela para: apagar comentário (moderação), aba Atividades.
+
+### Turmas · parte 3a (feita, d76): materiais por arquivo ou link
+- Backend: `app/turma_items.py` + tabela `turma_items` (`kind` mat|atv, `type` pdf|img|doc|ppt|xls|aud|link, `data_json`); `turma_posts.item_id` (coluna nova, a migração em `db.py` acrescenta sozinha). Todo material novo cria um cartão automático no mural (mensagem opcional). Rotas: `GET /turmas/{id}/items`, `GET .../items/{iid}`, `POST .../items/file` (multipart, líder, até 25 MB), `POST .../items/link`, `DELETE .../items/{iid}` (quem adicionou ou o dono), `GET .../items/{iid}/open` (link assinado de 10 min, a aba nova não leva o login), `GET /turmas/file/{token}`, `POST .../items/{iid}/study`, `GET /turmas/link/preview?url=`.
+  Arquivo é conferido pelo conteúdo (PDF, imagem, áudio, docx/pptx/xlsx como zip, doc/ppt/xls antigos), fica em `backend/media/turmas/` (fora do git). Prévia de link: YouTube/Vimeo pelo oEmbed, outros sites lendo só o começo da página, e **só endereços públicos** (nada de 127.x, 192.168.x etc.; testado).
+  "Estudar com o Engram" (PDF): vira fonte (`Source`) numa matéria de quem estuda com o **mesmo nome da turma** (criada se não existir), sem duplicar.
+- Frontend: `turmas/Itens.tsx` (aba **Atividades** com a lista, o detalhe e a janela "Adicionar material"), cartão do material no mural (abre o detalhe). Abas agora: Mural · Atividades · Pessoas · N. O "+" da aba Atividades (líder) abre direto "Adicionar material" (o menu Atividade/Material chega na parte 4). Sem o filtro Tudo/Atividades/Materiais até a parte 4.
+- Acrescentado sem estar no mockup v4 (estava no v3): "Tirar da turma..." no ⋯ do detalhe, com confirmação.
+- **Parte 3b (NÃO feita, decisão pendente):** compartilhar Matéria, Coleção ou texto do Inglês. O app todo é por usuário (cartões, questões e progresso ficam na linha do próprio usuário), então "cada um estuda com o próprio progresso" pede uma decisão de desenho (cópia ligada por aluno x visão compartilhada). Ver conversa.
 
 ## Pendências
 - **Mockup v13** (preparar as palavras por trás logo ao adicionar o texto): publicado, **aguardando aprovação**.

@@ -341,6 +341,20 @@ class TurmaMember(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class TurmaItem(Base):
+    """Material (e, depois, atividade) postado na turma: arquivo, link, matéria, coleção ou texto do Inglês."""
+    __tablename__ = "turma_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    turma_id: Mapped[int] = mapped_column(ForeignKey("turmas.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(4), default="mat")  # mat | atv
+    type: Mapped[str] = mapped_column(String(10), default="pdf")  # pdf | img | doc | ppt | xls | aud | link
+    title: Mapped[str] = mapped_column(String(255), default="")
+    meta: Mapped[str] = mapped_column(String(120), default="")  # "PDF · 2,4 MB", "Link · youtube.com"
+    data_json: Mapped[str] = mapped_column(Text, default="{}")  # arquivo: {stored,name,ext,size}; link: {url,domain}
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
 class TurmaPost(Base):
     """Aviso no mural da turma (só líderes postam)."""
     __tablename__ = "turma_posts"
@@ -348,6 +362,7 @@ class TurmaPost(Base):
     turma_id: Mapped[int] = mapped_column(ForeignKey("turmas.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     text: Mapped[str] = mapped_column(Text, default="")
+    item_id: Mapped[int | None] = mapped_column(ForeignKey("turma_items.id", ondelete="CASCADE"), nullable=True, index=True)  # cartão automático de material/atividade
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 

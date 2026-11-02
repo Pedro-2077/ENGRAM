@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { api, TPost, TWho } from "../api";
 import { Confirm, Dots, Ico } from "../components";
 import { useMe } from "../profile/me";
-import { ROLE_LABEL, TAv, TI, when } from "./shared";
+import { ItemIcon, ROLE_LABEL, TAv, TI, when } from "./shared";
 
 const Badge = ({ w }: { w: TWho }) => (w.role === "dono" || w.role === "lider" ? <span className="badge lead">{w.label || ROLE_LABEL[w.role]}</span> : null);
 
 /** Mural da turma: avisos dos líderes (linha do tempo) e comentários de todo mundo. */
-export function Mural({ tid, lead, say }: { tid: number; lead: boolean; say: (m: string) => void }) {
+export function Mural({ tid, lead, say, openItem }: { tid: number; lead: boolean; say: (m: string) => void; openItem: (id: number) => void }) {
   const { me } = useMe();
   const [posts, setPosts] = useState<TPost[] | null>(null);
   const [err, setErr] = useState("");
@@ -80,10 +80,15 @@ export function Mural({ tid, lead, say }: { tid: number; lead: boolean; say: (m:
           <article className="panel tm-post" key={p.id}>
             <div className="tm-ph">
               <TAv a={p.who.avatar} name={p.who.name} />
-              <span style={{ minWidth: 0, flex: 1 }}><b>{p.who.name}</b> <Badge w={p.who} /><br /><span className="mu" style={{ fontSize: 12.5 }}>{when(p.at)}</span></span>
+              <span style={{ minWidth: 0, flex: 1 }}><b>{p.who.name}</b> {p.ref ? <span className="mu">adicionou um material</span> : <Badge w={p.who} />}<br /><span className="mu" style={{ fontSize: 12.5 }}>{when(p.at)}</span></span>
               {p.mine && <Dots label="Mais ações do aviso" items={[{ label: "Apagar do mural", danger: true, onClick: () => setDel(p) }]} />}
             </div>
-            <p className="tm-ptx">{p.text}</p>
+            {p.text && <p className="tm-ptx">{p.text}</p>}
+            {p.ref && (
+              <button type="button" className="tm-ref" onClick={() => openItem(p.ref!.id)}>
+                <ItemIcon type={p.ref.type} /><span className="tm-rt"><b>{p.ref.title}</b><span className="mu">{p.ref.meta}</span></span>
+              </button>
+            )}
             <div className="tm-cm">
               {n > 0 && <button type="button" className="lk tm-cmt" aria-expanded={op} onClick={() => setOpen((o) => ({ ...o, [p.id]: !op }))}><Ico d={TI.people} s={15} />{op ? "Esconder comentários" : n === 1 ? "1 comentário para a turma" : n + " comentários para a turma"}</button>}
               {op && p.comments.map((k) => (

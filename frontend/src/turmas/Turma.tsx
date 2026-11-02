@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useState } from "react";
 import { api, TPerson, TurmaDetail } from "../api";
 import { Confirm, Dots, Ico } from "../components";
 import { go } from "../router";
+import { AddMaterial, Itens } from "./Itens";
 import { Mural } from "./Mural";
 import { BigCode, CoverFields, KIND_LABEL, PeoplePicker, PeopleTabs, Pat, Pick, Prev, ROLE_LABEL, ShareBox, TCOLORS, TAv, TI, pessoas, useEsc, useInvite, useToast } from "./shared";
 
@@ -11,14 +12,18 @@ type Ask = { title: string; body: string; cta: string; go: () => Promise<void> }
 export function Turma({ id }: { id: number }) {
   const [t, setT] = useState<TurmaDetail | null>(null);
   const [err, setErr] = useState("");
-  const [dlg, setDlg] = useState<"" | "inv" | "cover" | "rename">("");
+  const [dlg, setDlg] = useState<"" | "inv" | "cover" | "rename" | "mat">("");
   const [invTab, setInvTab] = useState<"F" | "S" | "C">("F");
-  const [tab, setTab] = useState<"mural" | "pessoas">("mural");
+  const [tab, setTabState] = useState<"mural" | "atividades" | "pessoas">("mural");
+  const [sel, setSel] = useState<number | null>(null);
+  const [itemsKey, setItemsKey] = useState(0);
   const [big, setBig] = useState(false);
   const [ask, setAsk] = useState<Ask>(null);
   const [busy, setBusy] = useState(false);
   const [toast, say] = useToast();
 
+  const setTab = (x: "mural" | "atividades" | "pessoas") => { setSel(null); setTabState(x); };
+  const showItem = (id: number) => { setSel(id); setTabState("atividades"); };
   const role = t?.role;
   const lead = role === "dono" || role === "lider";
   const owner = role === "dono";
@@ -101,12 +106,15 @@ export function Turma({ id }: { id: number }) {
       <div className="tm-bar">
         <div className="tabs tm-tabs" role="tablist">
           <button role="tab" aria-selected={tab === "mural"} className={tab === "mural" ? "on" : ""} onClick={() => setTab("mural")}>Mural</button>
+          <button role="tab" aria-selected={tab === "atividades"} className={tab === "atividades" ? "on" : ""} onClick={() => setTab("atividades")}>Atividades</button>
           <button role="tab" aria-selected={tab === "pessoas"} className={tab === "pessoas" ? "on" : ""} onClick={() => setTab("pessoas")}>Pessoas · {t.n}</button>
         </div>
+        {tab === "atividades" && lead && sel === null && <button type="button" className="btn en-add" aria-label="Adicionar material" onClick={() => setDlg("mat")}><Ico d={TI.plus} s={16} /><span className="cm-bl">Material</span></button>}
         {tab === "pessoas" && lead && <button type="button" className="btn en-add" aria-label="Convidar pessoas" onClick={() => { setInvTab("F"); setDlg("inv"); }}><Ico d={TI.plus} s={16} /><span className="cm-bl">Convidar</span></button>}
       </div>
 
-      {tab === "mural" && <Mural tid={t.id} lead={lead} say={say} />}
+      {tab === "mural" && <Mural tid={t.id} lead={lead} say={say} openItem={showItem} />}
+      {tab === "atividades" && <Itens tid={t.id} lead={lead} owner={owner} sel={sel} setSel={setSel} reload={itemsKey} say={say} />}
 
       {tab === "pessoas" && <div className="stack" style={{ gap: 14 }}>
         {t.requests.length > 0 && <>
@@ -132,6 +140,7 @@ export function Turma({ id }: { id: number }) {
       {dlg === "inv" && <Invite t={t} bigOpen={big} tab={invTab} setTab={setInvTab} share={share} say={say} onBig={() => setBig(true)}
         onClose={() => setDlg("")} onAdded={(d, n) => { setT(d); setDlg(""); say(n === 1 ? "Convite enviado" : n + " convites enviados"); }}
         onApprove={(v) => setT((c) => (c ? { ...c, approve: v } : c))} />}
+      {dlg === "mat" && <AddMaterial tid={t.id} onClose={() => setDlg("")} onDone={(n) => { setDlg(""); setItemsKey((k) => k + 1); say(n === 1 ? "Material adicionado" : n + " materiais adicionados"); }} />}
       {dlg === "cover" && <Cover t={t} onClose={() => setDlg("")} onSaved={(d) => { setT(d); setDlg(""); say("Capa salva"); }} />}
       {dlg === "rename" && <Rename t={t} onClose={() => setDlg("")} onSaved={(d) => { setT(d); setDlg(""); say("Turma renomeada"); }} />}
       {ask && <Confirm title={ask.title} body={ask.body} cta={ask.cta} busy={busy} onCancel={() => !busy && setAsk(null)} onConfirm={confirm} />}

@@ -1,5 +1,5 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { api, Avatar as AvatarT, FoundUser, Friend, TurmaInvite, TurmaKind, TurmaRole } from "../api";
+import { api, Avatar as AvatarT, FoundUser, Friend, ItemType, TurmaInvite, TurmaKind, TurmaRole } from "../api";
 import { Dots, Ico } from "../components";
 import { Avatar } from "../profile/Avatar";
 import { PATS } from "./pats";
@@ -24,9 +24,27 @@ export const TI = {
   copy: "M9 9h10v10H9z M5 15V5h10",
   screen: "M3 5h18v11H3z M8 20h8 M12 16v4",
   mega: "M4 10v4h3l7 4V6L7 10z M18 9a4 4 0 0 1 0 6",
+  book: "M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z M4 19V5",
+  upload: "M12 16V4 M7 9l5-5 5 5 M5 20h14",
+  play: "M8 5v14l11-7z",
   send: "M4 12l16-8-6 16-2-7z M12 13l8-9",
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2",
 };
+
+const ITEM_ICON = "M6 3h9l4 4v14H6z M14 3v5h5 M9 13h6 M9 17h4";
+export const ITEM_UI: Record<ItemType, { label: string; bg: string; d: string }> = {
+  pdf: { label: "PDF", bg: "#d0577a", d: ITEM_ICON },
+  img: { label: "Imagem", bg: "#2f9e8f", d: "M4 5h16v14H4z M4 15l5-5 4 4 3-3 4 4 M9 9h.01" },
+  doc: { label: "Word", bg: "#3b82c4", d: ITEM_ICON },
+  ppt: { label: "PowerPoint", bg: "#d9822b", d: ITEM_ICON },
+  xls: { label: "Planilha", bg: "#2f9e8f", d: "M4 4h16v16H4z M4 10h16 M4 15h16 M10 4v16" },
+  aud: { label: "Áudio", bg: "#8a9a2b", d: "M4 10v4 M8 7v10 M12 4v16 M16 8v8 M20 11v2" },
+  link: { label: "Link", bg: "#3b82c4", d: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" },
+};
+export function ItemIcon({ type, big }: { type: ItemType; big?: boolean }) {
+  const u = ITEM_UI[type] || ITEM_UI.pdf;
+  return <span className={"tm-mic" + (big ? " big" : "")} style={{ background: u.bg }} aria-hidden="true"><Ico d={u.d} s={big ? 22 : 18} /></span>;
+}
 
 export const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 /** Quando algo foi postado: "agora", "hoje, 09:00", "ontem, 18:30", "seg, 18:00" ou "12 de out". */

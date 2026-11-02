@@ -88,7 +88,13 @@ export type TurmaInvite = { code: string; left: number; total: number; link: str
 export type TurmaPreview = { name: string; kind: TurmaKind; color: number; pat: number; n: number; approve: boolean; leader: string; state: "" | "ativo" | "pendente" };
 export type TWho = { id: number; name: string; username: string; avatar: Avatar; role: "" | TurmaRole; label: string };
 export type TComment = { id: number; who: TWho; text: string; at: string; mine: boolean };
-export type TPost = { id: number; who: TWho; text: string; at: string; mine: boolean; comments: TComment[] };
+export type ItemType = "pdf" | "img" | "doc" | "ppt" | "xls" | "aud" | "link";
+export type TItemBrief = { id: number; kind: "mat" | "atv"; type: ItemType; title: string; meta: string };
+export type TItem = TItemBrief & { who: TWho; at: string; mine: boolean };
+export type TItemDetail = TItem & { url?: string; domain?: string; video?: boolean; name?: string; size?: number; ext?: string };
+export type TPost = { id: number; who: TWho; text: string; at: string; mine: boolean; comments: TComment[]; ref: TItemBrief | null };
+export type LinkPreview = { url: string; domain: string; video: boolean; title: string };
+export type StudyOut = { materia_id: number; materia: string; source_id: number; created_materia: boolean; added: boolean };
 export type FoundUser = { id: number; name: string; username: string; avatar: Avatar };
 export type UserState = { state: "free" | "mine" | "taken" | "short" | "bad"; suggestions: string[] };
 export type SessionOut = { token: string; email: string; user: Me };
@@ -179,6 +185,28 @@ export function uploadMedia(kind: "img" | "aud", file: Blob, name: string, onPro
   });
 }
 
+/** Envia um arquivo de material da turma (até 25 MB), com progresso (0 a 1). */
+export function uploadTurmaFile(tid: number, file: File, message: string, onProgress?: (p: number) => void): Promise<TItem> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", "/api/turmas/" + tid + "/items/file");
+    if (token) x.setRequestHeader("Authorization", "Bearer " + token);
+    x.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
+    x.onerror = () => reject(new Error("Sem conexão com o servidor. Confira se o backend está rodando."));
+    x.onload = () => {
+      let j: TItem & { detail?: unknown } = {} as TItem;
+      try { j = JSON.parse(x.responseText); } catch { /* */ }
+      if (x.status === 401 && token) { auth.clear(); onUnauth(); }
+      if (x.status >= 200 && x.status < 300 && j.id) resolve(j);
+      else if (x.status === 404 && !j.detail) reject(new Error("O servidor do Engram está desatualizado. Feche a janela preta do iniciar.bat e abra o iniciar.bat de novo."));
+      else reject(new Error(typeof j.detail === "string" ? j.detail : "Não deu para enviar o arquivo (" + x.status + ")."));
+    };
+    const f = new FormData();
+    f.append("file", file, file.name); f.append("message", message);
+    x.send(f);
+  });
+}
+
 /** Envia o áudio de uma lição (arquivo grande), com progresso (0 a 1). */
 export function uploadLesson(file: File, b: { name: string; collection_id: number; text_id: number; dur: number }, onProgress?: (p: number) => void): Promise<EnAudio> {
   return new Promise((resolve, reject) => {
@@ -244,6 +272,13 @@ export const api = {
   turmaPost: (id: number, text: string) => req<TPost[]>("/turmas/" + id + "/posts", { method: "POST", body: JSON.stringify({ text }) }),
   turmaPostDelete: (id: number, pid: number) => req<TPost[]>("/turmas/" + id + "/posts/" + pid, { method: "DELETE" }),
   turmaComment: (id: number, pid: number, text: string) => req<TPost[]>("/turmas/" + id + "/posts/" + pid + "/comments", { method: "POST", body: JSON.stringify({ text }) }),
+  turmaItems: (id: number) => req<TItem[]>("/turmas/" + id + "/items"),
+  turmaItem: (id: number, iid: number) => req<TItemDetail>("/turmas/" + id + "/items/" + iid),
+  turmaItemDelete: (id: number, iid: number) => req<{ ok: boolean }>("/turmas/" + id + "/items/" + iid, { method: "DELETE" }),
+  turmaItemOpen: (id: number, iid: number) => req<{ url: string; external: boolean }>("/turmas/" + id + "/items/" + iid + "/open"),
+  turmaItemStudy: (id: number, iid: number) => req<StudyOut>("/turmas/" + id + "/items/" + iid + "/study", { method: "POST" }),
+  turmaLinkPreview: (url: string) => req<LinkPreview>("/turmas/link/preview?url=" + encodeURIComponent(url)),
+  turmaItemLink: (id: number, b: { url: string; title: string; message: string }) => req<TItem>("/turmas/" + id + "/items/link", { method: "POST", body: JSON.stringify(b) }),
   security: () => req<SecurityInfo>("/security"),
   changePassword: (current: string, nw: string, sign_out_others: boolean) => req<{ ok: boolean }>("/security/password", { method: "POST", body: JSON.stringify({ current, new: nw, sign_out_others }) }),
   tfaStart: (password: string) => req<{ secret: string; uri: string }>("/security/2fa/start", { method: "POST", body: JSON.stringify({ password }) }),

@@ -1,10 +1,12 @@
 """Turmas (parte 1): grupo de estudo com dono, líderes e membros; convite por amigos ou @usuário exato,
 código ao vivo (troca a cada 5 min), link fixo e pedidos de entrada que um líder aceita ou recusa."""
+import json
 import re
 import secrets
 import time
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -13,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from . import profiles
 from .db import get_db
-from .models import Turma, TurmaComment, TurmaMember, TurmaPost, User
+from .models import Turma, TurmaComment, TurmaItem, TurmaMember, TurmaPost, User
 from .security import current_user
 
 router = APIRouter(prefix="/api/turmas")
@@ -25,6 +27,7 @@ MAX_MEMBERS = 200
 MAX_OWNED = 20
 MAX_INVITE_AT_ONCE = 50
 LEAD = ("dono", "lider")
+FILES = Path(__file__).resolve().parents[1] / "media" / "turmas"  # arquivos dos materiais (fora do banco)
 
 
 def _aware(d: datetime | None) -> datetime | None:
@@ -324,6 +327,7 @@ def editar(tid: int, body: PatchIn, user: User = Depends(current_user), db: Sess
 def apagar(tid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     t, _m = _turma(db, tid, user, owner=True)
     _drop_posts(db, TurmaPost.turma_id == tid)
+    _drop_items(db, TurmaItem.turma_id == tid)
     db.execute(delete(TurmaMember).where(TurmaMember.turma_id == tid))
     db.delete(t)
     db.commit()
@@ -464,6 +468,26 @@ def _drop_posts(db: Session, cond) -> None:
         db.execute(delete(TurmaPost).where(TurmaPost.id.in_(ids)))
 
 
+def _item_brief(it: TurmaItem) -> dict:
+    return {"id": it.id, "kind": it.kind, "type": it.type, "title": it.title, "meta": it.meta}
+
+
+def _drop_items(db: Session, cond) -> None:
+    """Apaga materiais que casam com a condição: o arquivo no disco, o cartão no mural e a linha."""
+    items = db.scalars(select(TurmaItem).where(cond)).all()
+    for it in items:
+        stored = json.loads(it.data_json or "{}").get("stored")
+        if stored:
+            try:
+                (FILES / stored).unlink(missing_ok=True)
+            except OSError:
+                pass
+    ids = [it.id for it in items]
+    if ids:
+        _drop_posts(db, TurmaPost.item_id.in_(ids))
+        db.execute(delete(TurmaItem).where(TurmaItem.id.in_(ids)))
+
+
 def _who(db: Session, u: User, role: TurmaMember | None) -> dict:
     return {"id": u.id, "name": u.display_name or u.username, "username": u.username, "avatar": profiles.avatar_of(u),
             "role": role.role if role else "", "label": role.label if role else ""}
@@ -477,6 +501,8 @@ def _feed(db: Session, t: Turma, me_id: int) -> list[dict]:
     uids = {p.user_id for p in posts} | {c.user_id for c in cms}
     users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(uids)))}
     roles = {m.user_id: m for m in db.scalars(select(TurmaMember).where(TurmaMember.turma_id == t.id, TurmaMember.user_id.in_(uids)))}
+    iids = {p.item_id for p in posts if p.item_id}
+    items = {i.id: i for i in db.scalars(select(TurmaItem).where(TurmaItem.id.in_(iids)))} if iids else {}
     by_post: dict[int, list] = defaultdict(list)
     for c in cms:
         u = users.get(c.user_id)
@@ -488,7 +514,8 @@ def _feed(db: Session, t: Turma, me_id: int) -> list[dict]:
         if u is None:
             continue
         out.append({"id": p.id, "who": _who(db, u, roles.get(u.id)), "text": p.text, "at": _aware(p.created_at).isoformat(),
-                    "mine": u.id == me_id, "comments": by_post[p.id]})
+                    "mine": u.id == me_id, "comments": by_post[p.id],
+                    "ref": _item_brief(items[p.item_id]) if p.item_id in items else None})
     return out
 
 
@@ -563,6 +590,7 @@ def apagar_comentario(tid: int, pid: int, cid: int, user: User = Depends(current
 def drop_user_turmas(db: Session, uid: int) -> None:
     """Quem tinha turma passa a posse (a um líder, senão ao membro mais antigo); turma sem mais ninguém é apagada."""
     _drop_posts(db, TurmaPost.user_id == uid)
+    _drop_items(db, TurmaItem.user_id == uid)
     db.execute(delete(TurmaComment).where(TurmaComment.user_id == uid))
     for m in db.scalars(select(TurmaMember).where(TurmaMember.user_id == uid)).all():
         tid = m.turma_id
@@ -573,6 +601,7 @@ def drop_user_turmas(db: Session, uid: int) -> None:
                 others[0].role, others[0].label = "dono", ""
             else:
                 _drop_posts(db, TurmaPost.turma_id == tid)
+                _drop_items(db, TurmaItem.turma_id == tid)
                 db.execute(delete(TurmaMember).where(TurmaMember.turma_id == tid))
                 t = db.get(Turma, tid)
                 if t is not None:
