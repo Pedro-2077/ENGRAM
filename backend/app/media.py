@@ -115,6 +115,8 @@ def drop_unused(db: Session, ids: set[str]) -> None:
 
 
 def drop_user(db: Session, uid: int) -> None:
+    from .turmas import drop_user_turmas
+    drop_user_turmas(db, uid)
     for m in db.scalars(select(Media).where(Media.user_id == uid)).all():
         try:
             (DIR / f"{m.id}.{m.ext}").unlink(missing_ok=True)

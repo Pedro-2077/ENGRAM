@@ -30,7 +30,7 @@ Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
 5. Commit no PC dele: `git -c user.name="Pedro" -c user.email="pedronit2016@gmail.com" add -A && git ... commit -qm "..."`.
    Não há permissão de apagar: depois do commit, mover `.git/HEAD.lock` e `.git/objects/maintenance.lock` para `.git/stale-...` (mv, não rm).
    Arquivos a apagar vão para `../_to_delete` com mv.
-6. Última entrega: **d73** (próxima: d74). d72 = coleção com menos botões (mockup v19). d69 tirou o botão "Ouvir a lição inteira" do leitor; d70 trouxe a aba "Só inglês"; d71 refez a aba como livro da coleção inteira.
+6. Última entrega: **d74** (próxima: d75). d74 = Turmas parte 1. d73 = Só inglês com espaço extra. d72 = coleção com menos botões (mockup v19). d69 tirou o botão "Ouvir a lição inteira" do leitor; d70 trouxe a aba "Só inglês"; d71 refez a aba como livro da coleção inteira.
 
 ## Mockups
 - Kit completo (geradores Python, simulador `hz/support.js`, prints) está em `D:\APP de Estudo\mockup-kit.tar.gz`.
@@ -60,7 +60,7 @@ Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
   `pages/InglesEditar.tsx` (Editar texto), `en/MapSentence.tsx`, `en/player.ts` (áudio da frase), `en/lesson.ts` + `en/Audios.tsx`
   (tocador das lições, fixo embaixo, guarda onde parou, Media Session).
 
-## Turmas (APROVADO no mockup "Turmas 4", ainda NÃO implementado)
+## Turmas (APROVADO no mockup "Turmas 4"; **parte 1 implementada no d74**, partes 2 a 4 ainda não)
 Mockup aprovado: canvas, quadros `Turmas-v4.dc.html` e `Turmas-Mobile-v4.dc.html` (y=74901). Gerador: `D:\APP de Estudo\mockup-kit-extra\genturma4.py`
 (parte do genturma3 → 2 → 1). Ler o HTML do v4 no canvas antes de implementar: é a referência de layout, textos e estados.
 - Menu: item "Turmas" depois de Inglês (barra lateral e barra de baixo no celular).
@@ -75,6 +75,17 @@ Mockup aprovado: canvas, quadros `Turmas-v4.dc.html` e `Turmas-Mobile-v4.dc.html
 - Avatares: sempre o personagem do perfil (profile/Avatar.tsx).
 - Fase 2 (depois): temas, notas, devolver com comentário, calendário, arquivar turma.
 - Plano de implementação por partes: (1) turma, membros, papéis, convite por amigos/busca, código ao vivo, link, pedidos; (2) mural com avisos e comentários; (3) materiais (arquivos, links, compartilhar matéria/coleção, cópia); (4) atividades e entregas + Hoje.
+
+### Turmas · parte 1 (feita, d74)
+- Backend: `app/turmas.py` (rotas `/api/turmas...`), tabelas `turmas` e `turma_members` (criadas sozinhas, sem migração). Testes em `tests/test_turmas.py`.
+  Código ao vivo: guardado em `turmas.code` + `code_until`, vale 5 min, o próximo pedido de um líder gera outro. 10 códigos errados em 10 min travam a pessoa (429).
+  Busca de pessoa: só `@usuário` exato ou código de amigo exato (`/turmas/search`), 40 por minuto. Conta apagada: a posse passa a um líder (senão ao membro mais antigo); sem ninguém, a turma some.
+- Frontend: pasta `src/turmas/` (`Turmas.tsx` lista + criar + entrar, `Turma.tsx` página + convidar + capa + renomear, `shared.tsx`, `pats.ts` os 6 desenhos, `turmas.css`).
+  Rotas: `#/turmas`, `#/turmas/<id>`, `#/t/<token>` (link de convite: abre "Entrar com código" já com a turma). Item "Turmas" no menu depois de Inglês.
+- Decisões da parte 1: convidados (amigos ou busca) **entram direto como membros** (não há sistema de avisos; eles veem a turma na lista); só quem usa código/link passa pela aprovação.
+  Sem a barra Mural · Atividades · Pessoas por enquanto: a página mostra só as pessoas, e a barra volta quando as partes 2 a 4 chegarem. O ⓘ da lista não cita Materiais ainda.
+  "Renomear..." e "Apagar turma..." usam os diálogos que já existem no app (mockup só mostrava os itens do menu).
+- **Sem tela ainda (precisam de mockup antes):** visitante sem conta olhando pelo link, rótulo livre do líder (Professora, Monitora; o campo `label` já existe no banco), passar a posse (rota `/turmas/{id}/owner` pronta), cancelar pedido de entrada.
 
 ## Pendências
 - **Mockup v13** (preparar as palavras por trás logo ao adicionar o texto): publicado, **aguardando aprovação**.

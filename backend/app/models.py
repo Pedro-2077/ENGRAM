@@ -313,3 +313,29 @@ class EnDict(Base):
     ipa: Mapped[str] = mapped_column(String(60), default="")
     pos: Mapped[str] = mapped_column(String(30), default="")
     meaning: Mapped[str] = mapped_column(String(120), default="")
+
+
+class Turma(Base):
+    """Grupo de estudo. O dono, os líderes e os membros ficam em TurmaMember."""
+    __tablename__ = "turmas"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    kind: Mapped[str] = mapped_column(String(10), default="materia")  # materia | curso | idioma | outro
+    color: Mapped[int] = mapped_column(Integer, default=0)  # 0..5
+    pat: Mapped[int] = mapped_column(Integer, default=0)  # desenho da capa, 0..5
+    approve: Mapped[bool] = mapped_column(Boolean, default=True)  # quem entra por código/link espera um líder aceitar
+    link_token: Mapped[str] = mapped_column(String(24), unique=True, index=True)
+    link_on: Mapped[bool] = mapped_column(Boolean, default=True)
+    code: Mapped[str | None] = mapped_column(String(6), index=True, nullable=True)  # código ao vivo (sem o hífen)
+    code_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class TurmaMember(Base):
+    __tablename__ = "turma_members"
+    turma_id: Mapped[int] = mapped_column(ForeignKey("turmas.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    role: Mapped[str] = mapped_column(String(8), default="membro")  # dono | lider | membro
+    label: Mapped[str] = mapped_column(String(30), default="")  # rótulo livre do líder (Professora, Monitora)
+    status: Mapped[str] = mapped_column(String(8), default="ativo")  # ativo | pendente (pedido para entrar)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

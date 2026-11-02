@@ -20,6 +20,8 @@ import { Ingles } from "./pages/Ingles";
 import { InglesTexto } from "./pages/InglesTexto";
 import { LessonBar } from "./en/Audios";
 import { InglesEditar } from "./pages/InglesEditar";
+import { Turmas } from "./turmas/Turmas";
+import { Turma } from "./turmas/Turma";
 import { AvatarDefs } from "./profile/Avatar";
 import { Excluida } from "./profile/Excluida";
 import { clearMe, reloadMe, useMe } from "./profile/me";
@@ -34,6 +36,7 @@ const icon = {
   prova: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2",
   caderno: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h11",
   ingles: "M4 5h7 M7.5 3v2 M5.5 9c1.5 3 3.5 5 6 6 M10 5c-.5 4-2.8 8-6 10 M13 20l4-9 4 9 M14.5 17h5",
+  turmas: "M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1 M9.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M21 19v-1a4 4 0 0 0-3-3.9 M15.5 3.1a3.5 3.5 0 0 1 0 6.8",
 };
 
 function Ico({ d }: { d: string }) {
@@ -113,11 +116,12 @@ export function App() {
   if (!logged) return <><AvatarDefs /><Login onDone={() => setLogged(true)} theme={theme} setTheme={setTheme} ThemePicker={ThemePicker} /></>;
   if (me?.deletion) return <><AvatarDefs /><Excluida purgeAt={me.deletion.purge_at} onLogout={logout} /></>;
 
-  const active = ["materias", "materia", "organizar", "fonte", "pesquisar", "questoes", "escrever", "prova"].includes(route.name) ? "materias" : route.name === "ingles-texto" || route.name === "ingles-editar" || (route.name === "estudar" && route.deck) ? "ingles" : route.name === "estudar" ? "hoje" : route.name;
+  const active = ["materias", "materia", "organizar", "fonte", "pesquisar", "questoes", "escrever", "prova"].includes(route.name) ? "materias" : route.name === "ingles-texto" || route.name === "ingles-editar" || (route.name === "estudar" && route.deck) ? "ingles" : route.name === "turmas" || route.name === "turma" ? "turmas" : route.name === "estudar" ? "hoje" : route.name;
   const nav = [
     { id: "hoje", label: "Hoje", path: "/" },
     { id: "materias", label: "Matérias", path: "/materias" },
     { id: "ingles", label: "Inglês", path: "/ingles" },
+    { id: "turmas", label: "Turmas", path: "/turmas" },
     { id: "caderno", label: "Erros", path: "/caderno" },
   ] as const;
 
@@ -153,6 +157,8 @@ export function App() {
             {route.name === "fonte" && <SourcePage id={route.id} />}
             {route.name === "estudar" && <Study key={(route.sourceId ?? 0) + "-" + (route.materiaId ?? 0) + (route.deck ?? "")} sourceId={route.sourceId} materiaId={route.materiaId} deck={route.deck} />}
             {route.name === "ingles" && <Ingles tab={route.tab} col={route.col} />}
+            {route.name === "turmas" && <Turmas key={route.token ?? ""} token={route.token} />}
+            {route.name === "turma" && <Turma key={route.id} id={route.id} />}
             {route.name === "ingles-texto" && <InglesTexto key={route.id} id={route.id} />}
             {route.name === "ingles-editar" && <InglesEditar key={route.id} id={route.id} idx={route.idx} />}
             {route.name === "questoes" && <Practice key={route.sourceId ?? 0} sourceId={route.sourceId} />}

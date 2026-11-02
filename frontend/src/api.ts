@@ -76,6 +76,17 @@ export type Me = {
   deletion: { at: string; purge_at: string } | null;
 };
 export type Friend = { id: number; name: string; username: string; avatar: Avatar; streak: number };
+export type TurmaKind = "materia" | "curso" | "idioma" | "outro";
+export type TurmaRole = "dono" | "lider" | "membro";
+export type TPerson = { id: number; name: string; username: string; avatar: Avatar; role: TurmaRole; label: string; me: boolean };
+export type TurmaCard = {
+  id: number; name: string; kind: TurmaKind; color: number; pat: number; role: TurmaRole; status: "ativo" | "pendente"; n: number; approve: boolean;
+  leader: { name: string; me: boolean; avatar: Avatar }; last: string;
+};
+export type TurmaDetail = TurmaCard & { leaders: TPerson[]; members: TPerson[]; requests: TPerson[]; invited?: number };
+export type TurmaInvite = { code: string; left: number; total: number; link: string; link_on: boolean; approve: boolean };
+export type TurmaPreview = { name: string; kind: TurmaKind; color: number; pat: number; n: number; approve: boolean; leader: string; state: "" | "ativo" | "pendente" };
+export type FoundUser = { id: number; name: string; username: string; avatar: Avatar };
 export type UserState = { state: "free" | "mine" | "taken" | "short" | "bad"; suggestions: string[] };
 export type SessionOut = { token: string; email: string; user: Me };
 export type LoginOut = Partial<SessionOut> & { need_2fa?: boolean; ticket?: string };
@@ -210,6 +221,22 @@ export const api = {
   friendLookup: (code: string) => req<{ state: "ok" | "self" | "dup" | "bad"; friend?: Friend }>("/friends/lookup?code=" + encodeURIComponent(code)),
   friendAdd: (code: string) => req<Friend>("/friends", { method: "POST", body: JSON.stringify({ code }) }),
   friendRemove: (id: number) => req<{ ok: boolean }>("/friends/" + id, { method: "DELETE" }),
+  // turmas
+  turmas: () => req<TurmaCard[]>("/turmas"),
+  turmaCreate: (b: { name: string; kind: TurmaKind; color: number; pat: number; invite: number[] }) => req<TurmaDetail>("/turmas", { method: "POST", body: JSON.stringify(b) }),
+  turma: (id: number) => req<TurmaDetail>("/turmas/" + id),
+  turmaPatch: (id: number, b: { name?: string; color?: number; pat?: number; approve?: boolean }) => req<TurmaDetail>("/turmas/" + id, { method: "PATCH", body: JSON.stringify(b) }),
+  turmaDelete: (id: number) => req<{ ok: boolean }>("/turmas/" + id, { method: "DELETE" }),
+  turmaLeave: (id: number) => req<{ ok: boolean }>("/turmas/" + id + "/leave", { method: "POST" }),
+  turmaInvite: (id: number) => req<TurmaInvite>("/turmas/" + id + "/invite"),
+  turmaLink: (id: number, action: "rotate" | "on" | "off") => req<TurmaInvite>("/turmas/" + id + "/invite/link", { method: "POST", body: JSON.stringify({ action }) }),
+  turmaAdd: (id: number, user_ids: number[]) => req<TurmaDetail>("/turmas/" + id + "/members", { method: "POST", body: JSON.stringify({ user_ids }) }),
+  turmaRole: (id: number, uid: number, role: "lider" | "membro") => req<TurmaDetail>("/turmas/" + id + "/members/" + uid, { method: "PATCH", body: JSON.stringify({ role }) }),
+  turmaRemove: (id: number, uid: number) => req<TurmaDetail>("/turmas/" + id + "/members/" + uid, { method: "DELETE" }),
+  turmaRequest: (id: number, uid: number, action: "accept" | "reject") => req<TurmaDetail>("/turmas/" + id + "/requests/" + uid + "/" + action, { method: "POST" }),
+  turmaLookup: (b: { code?: string; token?: string }) => req<TurmaPreview>("/turmas/lookup?" + (b.token ? "token=" + encodeURIComponent(b.token) : "code=" + encodeURIComponent(b.code || ""))),
+  turmaJoin: (b: { code?: string; token?: string }) => req<{ id: number; status: "ativo" | "pendente" }>("/turmas/join", { method: "POST", body: JSON.stringify(b) }),
+  turmaSearch: (q: string) => req<{ user: FoundUser | null }>("/turmas/search?q=" + encodeURIComponent(q)),
   security: () => req<SecurityInfo>("/security"),
   changePassword: (current: string, nw: string, sign_out_others: boolean) => req<{ ok: boolean }>("/security/password", { method: "POST", body: JSON.stringify({ current, new: nw, sign_out_others }) }),
   tfaStart: (password: string) => req<{ secret: string; uri: string }>("/security/2fa/start", { method: "POST", body: JSON.stringify({ password }) }),

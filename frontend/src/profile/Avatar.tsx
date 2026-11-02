@@ -19,10 +19,10 @@ function Layer({ k, mask }: { k: string; mask?: string }) {
 }
 
 /** Personagem: fundo, cabeça, boca, cabelo, orelhas, óculos e (boné/gorro) por cima. */
-export function Avatar({ r, size = "md", zoom = "", label = "Seu personagem", decorative = false }: { r: Recipe; size?: "xs" | "md" | "lg" | "sq"; zoom?: "" | "zh" | "zg" | "zm"; label?: string; decorative?: boolean }) {
+export function Avatar({ r, size = "md", zoom = "", label = "Seu personagem", decorative = false, className = "" }: { r: Recipe; size?: "xs" | "md" | "lg" | "sq"; zoom?: "" | "zh" | "zg" | "zm"; label?: string; decorative?: boolean; className?: string }) {
   const h = r.h;
   return (
-    <span className={`pqcav ${size} ${zoom}`} {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": label })}>
+    <span className={`pqcav ${size} ${zoom}${className ? " " + className : ""}`} {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": label })}>
       <svg className="cl" viewBox="0 0 200 200" aria-hidden="true" dangerouslySetInnerHTML={{ __html: BG[r.b] || BG[1] }} />
       <Layer k="base" mask={h >= 2 ? `mk-h${h}` : undefined} />
       <Layer k={`m${r.m}`} />
