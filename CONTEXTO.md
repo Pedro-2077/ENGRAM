@@ -41,7 +41,7 @@ Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
 - Testar no simulador: `python3 -m http.server 8790` dentro de `hz` + Playwright; matar com `pkill -f "http.server 8790"` **num comando sozinho**.
 - Publicar: `mcp__claude-artifacts__publish_files` (slug acima, `base_version` do `get_artifact`), arquivos `project/X.dc.html` + `project/canvas.json`
   (ler o canvas.json atual antes). Quadros em x=7650 (desktop 1440×900) e x=9170 (celular 390×844), um abaixo do outro a cada 1000 de y.
-  Último: v19 em y=70901 (Inglês 19 · coleção com menos botões, implementado no d72).
+  Último do Inglês: v19 em y=70901 (implementado no d72). Turmas: v4 em y=74901 (aprovado, partes 1 a 3a implementadas), **v5 em y=75901 (acordeão com temas, aguardando validação)**.
   Os geradores do v15 ao v18 não estão no kit: para um mockup novo, ler o .dc.html mais recente do canvas (Artifact read com `paths`)
   e aplicar trocas no HTML pronto (exemplo: `genen19.py`, guardado em `D:\APP de Estudo\mockup-kit-extra`).
   Se a ferramenta mcp__claude-artifacts não existir, publicar com a ferramenta Artifact: `url` do canvas, `root` = pasta do scratchpad
@@ -62,7 +62,7 @@ Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
 
 ## Turmas (APROVADO no mockup "Turmas 4"; **partes 1 (d74), 2 (d75) e 3a (d76) implementadas**; faltam 3b (matéria/coleção/texto do Inglês) e 4)
 Mockup aprovado: canvas, quadros `Turmas-v4.dc.html` e `Turmas-Mobile-v4.dc.html` (y=74901). Gerador: `D:\APP de Estudo\mockup-kit-extra\genturma4.py`
-(parte do genturma3 → 2 → 1). Ler o HTML do v4 no canvas antes de implementar: é a referência de layout, textos e estados.
+(parte do genturma3 → 2 → 1). O **Turmas 5** é `genturma5.py` (parte do genturma4). Como o kit não tem o Ingles-Colecao-v19 (base do shell), copiar `Ingles-Colecoes-v12.dc.html` e `Ingles-Colecoes-Mobile-v12.dc.html` para `cvi/project/Ingles-Colecao-v19.dc.html` e `Ingles-Colecao-Mobile-v19.dc.html` antes de rodar (testado: todas as classes de CSS existem). Ler o HTML do v4 no canvas antes de implementar: é a referência de layout, textos e estados.
 - Menu: item "Turmas" depois de Inglês (barra lateral e barra de baixo no celular).
 - Lista de turmas: cartões com capa (cor + 1 de 6 desenhos no estilo do Engram), nome, tipo, avatar do líder, último post ou "N atividades pendentes"; botões "Entrar com código" e "+ Turma"; ⓘ explica.
 - Criar turma: passo 1 nome, tipo (Matéria/Curso/Idioma/Outro), cor, capa, com prévia ao vivo; passo 2 convidar (abas Amigos / Buscar por @usuário exato, nunca lista geral nem e-mail) ou Pular; passo 3 código ao vivo + link + "Aprovar quem entra".
@@ -101,6 +101,16 @@ Mockup aprovado: canvas, quadros `Turmas-v4.dc.html` e `Turmas-Mobile-v4.dc.html
 - Frontend: `turmas/Itens.tsx` (aba **Atividades** com a lista, o detalhe e a janela "Adicionar material"), cartão do material no mural (abre o detalhe). Abas agora: Mural · Atividades · Pessoas · N. O "+" da aba Atividades (líder) abre direto "Adicionar material" (o menu Atividade/Material chega na parte 4). Sem o filtro Tudo/Atividades/Materiais até a parte 4.
 - Acrescentado sem estar no mockup v4 (estava no v3): "Tirar da turma..." no ⋯ do detalhe, com confirmação.
 - **Parte 3b (NÃO feita, decisão pendente):** compartilhar Matéria, Coleção ou texto do Inglês. O app todo é por usuário (cartões, questões e progresso ficam na linha do próprio usuário), então "cada um estuda com o próprio progresso" pede uma decisão de desenho (cópia ligada por aluno x visão compartilhada). Ver conversa.
+
+### Decisões do Pedro sobre Turmas (02/11, valem para as próximas partes)
+- **Compartilhar Matéria, Coleção e texto do Inglês = visão compartilhada** (não cópia ligada): o aluno lê direto o conteúdo do líder e o **progresso dele fica numa tabela separada** (cartões: tabela de progresso por pessoa; respostas de questões já são por pessoa). Aluno só lê; só o dono do conteúdo gera/edita; Tutor e estudo do aluno usam a IA dele. "Guardar uma cópia para mim" fica como opção. Sair da turma tira o acesso e o progresso fica guardado. A "porta" do acesso é `_own_materia`/`_own_source` (cerca de 47 usos) → passa a aceitar "é seu OU está compartilhado com sua turma (só leitura)". Matéria primeiro; Coleção do Inglês depois (posição de leitura e palavras salvas também por pessoa).
+- **Convite de quem não é amigo vira pedido** (o convidado vê "Convite de ..." com Aceitar/Recusar; líder vê "CONVITES ENVIADOS" em Pessoas). Amigos continuam entrando direto. Está no mockup 5, **ainda não implementado**.
+- **"Estudar com o Engram"** (PDF): ação pessoal do aluno, vira *fonte* numa matéria dele e ele usa o estúdio com a IA dele (o que gerar é só dele). Passa a perguntar "Em qual matéria?" (lista + nova, sugerindo o nome da turma). Para cartões da turma toda, o líder usa o PDF como fonte na própria matéria e compartilha a matéria. Camadas: Matéria/Inglês = ferramentas pessoais; Turma = camada social (pessoas, mural, materiais, atividades).
+- **Corrigir** a tag "Dono"/"Líder" nos cartões automáticos do mural (mostrar também nos cartões "adicionou um material"). Aprovado, **ainda não implementado**.
+- **Pendência (depois):** leitor de documentos dentro da página (como o Classroom) e miniaturas reais do arquivo (PDF primeiro; Word/planilha com limites; PowerPoint difícil, só com LibreOffice no PC).
+- **Não precisa agora:** botão para apagar comentário (moderação).
+- **Aba Atividades vira acordeão com temas** (mockup Turmas 5, aguardando validação): seções por tema que abrem e fecham, filtro de tema, "Recolher tudo", itens que expandem com cartão do arquivo e miniatura, "Seus trabalhos", "+" com Atividade / Material / Tema, "Mover para tema...".
+- **Parte 4 (atividades e entregas) continua NÃO feita:** Tarefa, Questionário, Revisão, Leitura, prazo, "Seu trabalho", "Seus trabalhos", "Quem fez"/"Entregas", Hoje. Questionário/Revisão/Leitura dependem da visão compartilhada; a Tarefa não.
 
 ## Pendências
 - **Mockup v13** (preparar as palavras por trás logo ao adicionar o texto): publicado, **aguardando aprovação**.
