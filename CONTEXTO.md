@@ -30,7 +30,7 @@ Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
 5. Commit no PC dele: `git -c user.name="Pedro" -c user.email="pedronit2016@gmail.com" add -A && git ... commit -qm "..."`.
    Não há permissão de apagar: depois do commit, mover `.git/HEAD.lock` e `.git/objects/maintenance.lock` para `.git/stale-...` (mv, não rm).
    Arquivos a apagar vão para `../_to_delete` com mv.
-6. Última entrega: **d76** (próxima: d77). d76 = Turmas parte 3a (materiais: arquivo e link). d75 = Turmas parte 2 (mural). d74 = Turmas parte 1. d73 = Só inglês com espaço extra. d72 = coleção com menos botões (mockup v19). d69 tirou o botão "Ouvir a lição inteira" do leitor; d70 trouxe a aba "Só inglês"; d71 refez a aba como livro da coleção inteira.
+6. Última entrega: **d77** (próxima: d78). d77 = janelas das Turmas rolam quando não cabem na tela. d76 = Turmas parte 3a (materiais: arquivo e link). d75 = Turmas parte 2 (mural). d74 = Turmas parte 1. d73 = Só inglês com espaço extra. d72 = coleção com menos botões (mockup v19). d69 tirou o botão "Ouvir a lição inteira" do leitor; d70 trouxe a aba "Só inglês"; d71 refez a aba como livro da coleção inteira.
 
 ## Mockups
 - Kit completo (geradores Python, simulador `hz/support.js`, prints) está em `D:\APP de Estudo\mockup-kit.tar.gz`.
