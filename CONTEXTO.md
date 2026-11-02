@@ -60,6 +60,22 @@ Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
   `pages/InglesEditar.tsx` (Editar texto), `en/MapSentence.tsx`, `en/player.ts` (áudio da frase), `en/lesson.ts` + `en/Audios.tsx`
   (tocador das lições, fixo embaixo, guarda onde parou, Media Session).
 
+## Turmas (APROVADO no mockup "Turmas 4", ainda NÃO implementado)
+Mockup aprovado: canvas, quadros `Turmas-v4.dc.html` e `Turmas-Mobile-v4.dc.html` (y=74901). Gerador: `D:\APP de Estudo\mockup-kit-extra\genturma4.py`
+(parte do genturma3 → 2 → 1). Ler o HTML do v4 no canvas antes de implementar: é a referência de layout, textos e estados.
+- Menu: item "Turmas" depois de Inglês (barra lateral e barra de baixo no celular).
+- Lista de turmas: cartões com capa (cor + 1 de 6 desenhos no estilo do Engram), nome, tipo, avatar do líder, último post ou "N atividades pendentes"; botões "Entrar com código" e "+ Turma"; ⓘ explica.
+- Criar turma: passo 1 nome, tipo (Matéria/Curso/Idioma/Outro), cor, capa, com prévia ao vivo; passo 2 convidar (abas Amigos / Buscar por @usuário exato, nunca lista geral nem e-mail) ou Pular; passo 3 código ao vivo + link + "Aprovar quem entra".
+- Entrar: código ao vivo (6 caracteres, troca a cada 5 min, "Mostrar na tela" em tela cheia para aula presencial) e link de convite fixo (trocar/desligar no ⋯). Com "Aprovar quem entra", vira pedido que um líder aceita/recusa em Pessoas. Visitante sem conta = só olhar.
+- Papéis: Dono (tudo, apagar, passar posse), Líder (rótulo livre: Professora, Monitora; gerencia membros, posta), Membro. Dono não pode ser removido.
+- Página da turma: capa grande (nome, tipo, pessoas, selo "Código" para líderes, ⋯ com Mostrar código, Convidar, Renomear, Trocar a capa, Apagar / Sair) + abas Mural · Atividades · Pessoas, "+" à direita (Criar → Atividade ou Material; Convidar em Pessoas).
+- Mural = linha do tempo: avisos do líder e cartões automáticos de material/atividade nova (com mensagem opcional), todos com comentários da turma (membros comentam, só líderes postam avisos).
+- Atividades: filtro Tudo/Atividades/Materiais. Materiais: arquivo (PDF, imagem, Word, PPT, planilha, áudio; até 25 MB), link (com prévia), matéria, coleção ou texto do Inglês. Material compartilhado: original do líder, cada um estuda com o próprio progresso, "Guardar uma cópia para mim"; PDF tem "Estudar com o Engram" (vira fonte numa matéria do aluno).
+- Atividade: tipo Tarefa (entrega arquivo/texto, cancelar entrega), Questionário (questões de uma matéria, corrige sozinho), Revisão (cartões de uma matéria, completa sozinho), Leitura (texto/coleção do Inglês, completa sozinho); prazo opcional; aparece no mural e no Hoje. Aluno: "Seu trabalho" + "Seus trabalhos" (Pendentes/Atrasadas/Entregues). Líder: "Quem fez"/"Entregas" com status de cada um.
+- Avatares: sempre o personagem do perfil (profile/Avatar.tsx).
+- Fase 2 (depois): temas, notas, devolver com comentário, calendário, arquivar turma.
+- Plano de implementação por partes: (1) turma, membros, papéis, convite por amigos/busca, código ao vivo, link, pedidos; (2) mural com avisos e comentários; (3) materiais (arquivos, links, compartilhar matéria/coleção, cópia); (4) atividades e entregas + Hoje.
+
 ## Pendências
 - **Mockup v13** (preparar as palavras por trás logo ao adicionar o texto): publicado, **aguardando aprovação**.
 - **Erro 500** que ele viu ao tocar palavra: corrigido em teste (Postgres); se voltar, pedir o texto (Traceback) da janela preta.
