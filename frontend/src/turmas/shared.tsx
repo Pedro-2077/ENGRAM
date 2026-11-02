@@ -1,4 +1,3 @@
-import "./turmas.css";
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api, Avatar as AvatarT, FoundUser, Friend, TurmaInvite, TurmaKind, TurmaRole } from "../api";
 import { Dots, Ico } from "../components";
@@ -24,10 +23,27 @@ export const TI = {
   link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   copy: "M9 9h10v10H9z M5 15V5h10",
   screen: "M3 5h18v11H3z M8 20h8 M12 16v4",
+  mega: "M4 10v4h3l7 4V6L7 10z M18 9a4 4 0 0 1 0 6",
+  send: "M4 12l16-8-6 16-2-7z M12 13l8-9",
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2",
 };
 
 export const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+/** Quando algo foi postado: "agora", "hoje, 09:00", "ontem, 18:30", "seg, 18:00" ou "12 de out". */
+export function when(iso: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  const now = new Date();
+  if (now.getTime() - d.getTime() < 90000) return "agora";
+  const hm = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86400000);
+  if (diff === 0) return "hoje, " + hm;
+  if (diff === 1) return "ontem, " + hm;
+  if (diff > 1 && diff < 7) return d.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "") + ", " + hm;
+  return d.toLocaleDateString("pt-BR", { day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) }).replace(/\./g, "");
+}
+
 export const pessoas = (n: number) => plural(n, "pessoa", "pessoas");
 
 /** Um dos 6 desenhos de capa, por cima da cor. O pai define a altura e position: relative. */

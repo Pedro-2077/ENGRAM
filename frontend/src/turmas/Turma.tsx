@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useState } from "react";
 import { api, TPerson, TurmaDetail } from "../api";
 import { Confirm, Dots, Ico } from "../components";
 import { go } from "../router";
+import { Mural } from "./Mural";
 import { BigCode, CoverFields, KIND_LABEL, PeoplePicker, PeopleTabs, Pat, Pick, Prev, ROLE_LABEL, ShareBox, TCOLORS, TAv, TI, pessoas, useEsc, useInvite, useToast } from "./shared";
 
 type Ask = { title: string; body: string; cta: string; go: () => Promise<void> } | null;
@@ -12,6 +13,7 @@ export function Turma({ id }: { id: number }) {
   const [err, setErr] = useState("");
   const [dlg, setDlg] = useState<"" | "inv" | "cover" | "rename">("");
   const [invTab, setInvTab] = useState<"F" | "S" | "C">("F");
+  const [tab, setTab] = useState<"mural" | "pessoas">("mural");
   const [big, setBig] = useState(false);
   const [ask, setAsk] = useState<Ask>(null);
   const [busy, setBusy] = useState(false);
@@ -96,9 +98,17 @@ export function Turma({ id }: { id: number }) {
         <span className="tm-hm"><Dots label="Mais ações da turma" items={menu} /></span>
       </div>
 
-      {lead && <div className="tm-bar"><button type="button" className="btn en-add" aria-label="Convidar pessoas" onClick={() => { setInvTab("F"); setDlg("inv"); }}><Ico d={TI.plus} s={16} /><span className="cm-bl">Convidar</span></button></div>}
+      <div className="tm-bar">
+        <div className="tabs tm-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === "mural"} className={tab === "mural" ? "on" : ""} onClick={() => setTab("mural")}>Mural</button>
+          <button role="tab" aria-selected={tab === "pessoas"} className={tab === "pessoas" ? "on" : ""} onClick={() => setTab("pessoas")}>Pessoas · {t.n}</button>
+        </div>
+        {tab === "pessoas" && lead && <button type="button" className="btn en-add" aria-label="Convidar pessoas" onClick={() => { setInvTab("F"); setDlg("inv"); }}><Ico d={TI.plus} s={16} /><span className="cm-bl">Convidar</span></button>}
+      </div>
 
-      <div className="stack" style={{ gap: 14 }}>
+      {tab === "mural" && <Mural tid={t.id} lead={lead} say={say} />}
+
+      {tab === "pessoas" && <div className="stack" style={{ gap: 14 }}>
         {t.requests.length > 0 && <>
           <span className="mono ex-sec">PEDIDOS PARA ENTRAR · {t.requests.length}</span>
           <div className="ex-ol tm-req" role="list">
@@ -117,7 +127,7 @@ export function Turma({ id }: { id: number }) {
           <div className="ex-ol" role="list">{t.members.map((p) => personRow(p, personMenu(p)))}</div>
         </>}
         {t.members.length === 0 && lead && <p className="mu ex-empty">Ninguém além de líderes por aqui ainda. Convide pessoas, mostre o código na aula ou mande o link.</p>}
-      </div>
+      </div>}
 
       {dlg === "inv" && <Invite t={t} bigOpen={big} tab={invTab} setTab={setInvTab} share={share} say={say} onBig={() => setBig(true)}
         onClose={() => setDlg("")} onAdded={(d, n) => { setT(d); setDlg(""); say(n === 1 ? "Convite enviado" : n + " convites enviados"); }}

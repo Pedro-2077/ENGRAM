@@ -339,3 +339,24 @@ class TurmaMember(Base):
     label: Mapped[str] = mapped_column(String(30), default="")  # rótulo livre do líder (Professora, Monitora)
     status: Mapped[str] = mapped_column(String(8), default="ativo")  # ativo | pendente (pedido para entrar)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class TurmaPost(Base):
+    """Aviso no mural da turma (só líderes postam)."""
+    __tablename__ = "turma_posts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    turma_id: Mapped[int] = mapped_column(ForeignKey("turmas.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    text: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
+class TurmaComment(Base):
+    """Comentário da turma num aviso (qualquer membro comenta)."""
+    __tablename__ = "turma_comments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("turma_posts.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    text: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+

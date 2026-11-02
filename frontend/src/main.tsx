@@ -4,6 +4,7 @@ import { App } from "./App";
 import { applyTheme, loadTheme } from "./theme";
 import "./styles.css";
 import "./profile/profile.css";
+import "./turmas/turmas.css";
 
 applyTheme(loadTheme());
 createRoot(document.getElementById("root")!).render(

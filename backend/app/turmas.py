@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from . import profiles
 from .db import get_db
-from .models import Turma, TurmaMember, User
+from .models import Turma, TurmaComment, TurmaMember, TurmaPost, User
 from .security import current_user
 
 router = APIRouter(prefix="/api/turmas")
@@ -92,13 +92,24 @@ def _owner_of(db: Session, tid: int) -> User | None:
     return db.get(User, uid) if uid else None
 
 
+def _last_post(db: Session, tid: int) -> str:
+    """Última linha do cartão da turma: o aviso mais recente, "Nome: texto"."""
+    row = db.execute(select(TurmaPost, User).join(User, User.id == TurmaPost.user_id).where(TurmaPost.turma_id == tid)
+                     .order_by(TurmaPost.created_at.desc(), TurmaPost.id.desc()).limit(1)).first()
+    if row is None:
+        return ""
+    p, u = row
+    first = (u.display_name or u.username or "").split(" ")[0]
+    return (first + ": " + " ".join(p.text.split()))[:140]
+
+
 def _card(db: Session, t: Turma, m: TurmaMember) -> dict:
     ow = _owner_of(db, t.id)
     return {"id": t.id, "name": t.name, "kind": t.kind, "color": t.color, "pat": t.pat, "role": m.role, "status": m.status,
             "n": _count(db, t.id), "approve": t.approve,
             "leader": {"name": (ow.display_name or ow.username) if ow else "", "me": bool(ow and ow.id == m.user_id),
                        "avatar": profiles.avatar_of(ow) if ow else profiles.DEFAULT_AVATAR},
-            "last": ""}
+            "last": _last_post(db, t.id) if m.status == "ativo" else ""}
 
 
 def _detail(db: Session, t: Turma, m: TurmaMember) -> dict:
@@ -312,6 +323,7 @@ def editar(tid: int, body: PatchIn, user: User = Depends(current_user), db: Sess
 @router.delete("/{tid}")
 def apagar(tid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     t, _m = _turma(db, tid, user, owner=True)
+    _drop_posts(db, TurmaPost.turma_id == tid)
     db.execute(delete(TurmaMember).where(TurmaMember.turma_id == tid))
     db.delete(t)
     db.commit()
@@ -439,9 +451,119 @@ def pedido(tid: int, uid: int, action: str, user: User = Depends(current_user), 
     return _detail(db, t, me)
 
 
+# ---------- mural: avisos e comentários ----------
+MAX_POST = 2000
+MAX_COMMENT = 1000
+
+
+def _drop_posts(db: Session, cond) -> None:
+    """Apaga avisos que casam com a condição, junto com os comentários deles."""
+    ids = [i for (i,) in db.execute(select(TurmaPost.id).where(cond))]
+    if ids:
+        db.execute(delete(TurmaComment).where(TurmaComment.post_id.in_(ids)))
+        db.execute(delete(TurmaPost).where(TurmaPost.id.in_(ids)))
+
+
+def _who(db: Session, u: User, role: TurmaMember | None) -> dict:
+    return {"id": u.id, "name": u.display_name or u.username, "username": u.username, "avatar": profiles.avatar_of(u),
+            "role": role.role if role else "", "label": role.label if role else ""}
+
+
+def _feed(db: Session, t: Turma, me_id: int) -> list[dict]:
+    posts = db.scalars(select(TurmaPost).where(TurmaPost.turma_id == t.id).order_by(TurmaPost.created_at.desc(), TurmaPost.id.desc()).limit(50)).all()
+    if not posts:
+        return []
+    cms = db.scalars(select(TurmaComment).where(TurmaComment.post_id.in_([p.id for p in posts])).order_by(TurmaComment.created_at, TurmaComment.id)).all()
+    uids = {p.user_id for p in posts} | {c.user_id for c in cms}
+    users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(uids)))}
+    roles = {m.user_id: m for m in db.scalars(select(TurmaMember).where(TurmaMember.turma_id == t.id, TurmaMember.user_id.in_(uids)))}
+    by_post: dict[int, list] = defaultdict(list)
+    for c in cms:
+        u = users.get(c.user_id)
+        if u is not None:
+            by_post[c.post_id].append({"id": c.id, "who": _who(db, u, roles.get(u.id)), "text": c.text, "at": _aware(c.created_at).isoformat(), "mine": u.id == me_id})
+    out = []
+    for p in posts:
+        u = users.get(p.user_id)
+        if u is None:
+            continue
+        out.append({"id": p.id, "who": _who(db, u, roles.get(u.id)), "text": p.text, "at": _aware(p.created_at).isoformat(),
+                    "mine": u.id == me_id, "comments": by_post[p.id]})
+    return out
+
+
+@router.get("/{tid}/posts")
+def mural(tid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    t, _m = _turma(db, tid, user)
+    return _feed(db, t, user.id)
+
+
+class PostIn(BaseModel):
+    text: str = Field(max_length=MAX_POST * 2)
+
+
+@router.post("/{tid}/posts")
+def avisar(tid: int, body: PostIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    t, _m = _turma(db, tid, user, lead=True)
+    text = body.text.strip()
+    if not text or len(text) > MAX_POST:
+        raise HTTPException(422, f"Escreva o aviso (até {MAX_POST} letras).")
+    _limit("post", user.id, 30, 600)
+    db.add(TurmaPost(turma_id=t.id, user_id=user.id, text=text))
+    db.commit()
+    return _feed(db, t, user.id)
+
+
+@router.delete("/{tid}/posts/{pid}")
+def apagar_aviso(tid: int, pid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    t, m = _turma(db, tid, user, lead=True)
+    p = db.get(TurmaPost, pid)
+    if p is None or p.turma_id != tid:
+        raise HTTPException(404, "Esse aviso não existe mais.")
+    if p.user_id != user.id and m.role != "dono":
+        raise HTTPException(403, "Só quem postou ou o dono pode apagar o aviso.")
+    _drop_posts(db, TurmaPost.id == pid)
+    db.commit()
+    return _feed(db, t, user.id)
+
+
+class CommentIn(BaseModel):
+    text: str = Field(max_length=MAX_COMMENT * 2)
+
+
+@router.post("/{tid}/posts/{pid}/comments")
+def comentar(tid: int, pid: int, body: CommentIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    t, _m = _turma(db, tid, user)
+    p = db.get(TurmaPost, pid)
+    if p is None or p.turma_id != tid:
+        raise HTTPException(404, "Esse aviso não existe mais.")
+    text = body.text.strip()
+    if not text or len(text) > MAX_COMMENT:
+        raise HTTPException(422, f"Escreva o comentário (até {MAX_COMMENT} letras).")
+    _limit("comment", user.id, 20, 60)
+    db.add(TurmaComment(post_id=pid, user_id=user.id, text=text))
+    db.commit()
+    return _feed(db, t, user.id)
+
+
+@router.delete("/{tid}/posts/{pid}/comments/{cid}")
+def apagar_comentario(tid: int, pid: int, cid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    t, m = _turma(db, tid, user)
+    c = db.get(TurmaComment, cid)
+    if c is None or c.post_id != pid or db.get(TurmaPost, pid) is None or db.get(TurmaPost, pid).turma_id != tid:
+        raise HTTPException(404, "Esse comentário não existe mais.")
+    if c.user_id != user.id and m.role not in LEAD:
+        raise HTTPException(403, "Só quem comentou ou um líder pode apagar o comentário.")
+    db.delete(c)
+    db.commit()
+    return _feed(db, t, user.id)
+
+
 # ---------- conta apagada ----------
 def drop_user_turmas(db: Session, uid: int) -> None:
     """Quem tinha turma passa a posse (a um líder, senão ao membro mais antigo); turma sem mais ninguém é apagada."""
+    _drop_posts(db, TurmaPost.user_id == uid)
+    db.execute(delete(TurmaComment).where(TurmaComment.user_id == uid))
     for m in db.scalars(select(TurmaMember).where(TurmaMember.user_id == uid)).all():
         tid = m.turma_id
         if m.role == "dono":
@@ -450,6 +572,7 @@ def drop_user_turmas(db: Session, uid: int) -> None:
             if others:
                 others[0].role, others[0].label = "dono", ""
             else:
+                _drop_posts(db, TurmaPost.turma_id == tid)
                 db.execute(delete(TurmaMember).where(TurmaMember.turma_id == tid))
                 t = db.get(Turma, tid)
                 if t is not None:

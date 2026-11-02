@@ -187,3 +187,81 @@ def test_conta_apagada_passa_a_posse(client):
         assert db.get(TurmaMember, (t["id"], b["id"])).role == "membro"
         assert db.get(Turma, solo["id"]) is None  # sem ninguém, a turma some
     assert client.get(f"/api/turmas/{t['id']}", headers=hc).json()["role"] == "dono"
+
+
+def test_mural_avisos_e_comentarios(client):
+    (ha, a), (hb, b), (hc, c) = three(client)
+    t = mk(client, ha, invite=[b["id"]])
+    tid = t["id"]
+    assert client.get(f"/api/turmas/{tid}/posts", headers=ha).json() == []
+    assert client.get(f"/api/turmas/{tid}/posts", headers=hc).status_code == 404  # de fora não vê
+    # só líder posta
+    assert client.post(f"/api/turmas/{tid}/posts", json={"text": "oi"}, headers=hb).status_code == 403
+    assert client.post(f"/api/turmas/{tid}/posts", json={"text": "   "}, headers=ha).status_code == 422
+    assert client.post(f"/api/turmas/{tid}/posts", json={"text": "x" * 2001}, headers=ha).status_code == 422
+    client.post(f"/api/turmas/{tid}/posts", json={"text": "Prova na sexta"}, headers=ha)
+    feed = client.post(f"/api/turmas/{tid}/posts", json={"text": "  Levem calculadora  "}, headers=ha).json()
+    assert [p["text"] for p in feed] == ["Levem calculadora", "Prova na sexta"]  # o mais novo primeiro
+    assert feed[0]["who"]["role"] == "dono" and feed[0]["who"]["name"] == "Ana" and feed[0]["mine"] is True and feed[0]["comments"] == []
+    pid = feed[1]["id"]
+    # membro vê, mas não é autor; todos comentam
+    f = client.get(f"/api/turmas/{tid}/posts", headers=hb).json()
+    assert f[0]["mine"] is False
+    f = client.post(f"/api/turmas/{tid}/posts/{pid}/comments", json={"text": "Entra o capítulo 3?"}, headers=hb).json()
+    cm = [p for p in f if p["id"] == pid][0]["comments"]
+    assert len(cm) == 1 and cm[0]["who"]["name"] == "Bruno" and cm[0]["who"]["role"] == "membro" and cm[0]["mine"] is True
+    f = client.post(f"/api/turmas/{tid}/posts/{pid}/comments", json={"text": "Entra sim"}, headers=ha).json()
+    assert [k["text"] for k in [p for p in f if p["id"] == pid][0]["comments"]] == ["Entra o capítulo 3?", "Entra sim"]
+    assert client.post(f"/api/turmas/{tid}/posts/{pid}/comments", json={"text": ""}, headers=hb).status_code == 422
+    assert client.post(f"/api/turmas/{tid}/posts/{pid}/comments", json={"text": "oi"}, headers=hc).status_code == 404
+    assert client.post(f"/api/turmas/{tid}/posts/999/comments", json={"text": "oi"}, headers=hb).status_code == 404
+    # apagar comentário: o autor ou um líder
+    cid = cm[0]["id"]
+    assert client.delete(f"/api/turmas/{tid}/posts/{pid}/comments/{cid}", headers=hc).status_code == 404
+    ids = [k["id"] for k in [p for p in f if p["id"] == pid][0]["comments"]]
+    assert client.delete(f"/api/turmas/{tid}/posts/{pid}/comments/{ids[1]}", headers=hb).status_code == 403  # comentário da Ana
+    assert client.delete(f"/api/turmas/{tid}/posts/{pid}/comments/{ids[0]}", headers=hb).status_code == 200
+    # apagar aviso: membro não; dono sim, e os comentários vão junto
+    assert client.delete(f"/api/turmas/{tid}/posts/{pid}", headers=hb).status_code == 403
+    f = client.delete(f"/api/turmas/{tid}/posts/{pid}", headers=ha).json()
+    assert [p["text"] for p in f] == ["Levem calculadora"]
+    with SessionLocal() as db:
+        from app.models import TurmaComment, TurmaPost
+        assert db.query(TurmaComment).count() == 0 and db.query(TurmaPost).count() == 1
+    # líder só apaga o próprio aviso; o dono apaga qualquer um
+    client.patch(f"/api/turmas/{tid}/members/{b['id']}", json={"role": "lider"}, headers=ha)
+    pb = client.post(f"/api/turmas/{tid}/posts", json={"text": "Do Bruno"}, headers=hb).json()[0]["id"]
+    pa = [p for p in client.get(f"/api/turmas/{tid}/posts", headers=ha).json() if p["text"] == "Levem calculadora"][0]["id"]
+    assert client.delete(f"/api/turmas/{tid}/posts/{pa}", headers=hb).status_code == 403
+    assert client.delete(f"/api/turmas/{tid}/posts/{pb}", headers=ha).status_code == 200
+
+
+def test_mural_some_com_a_turma_e_com_a_conta(client):
+    from app.media import drop_user
+    from app.models import TurmaComment, TurmaPost
+    (ha, a), (hb, b), (hc, c) = three(client)
+    t = mk(client, ha, invite=[b["id"]])
+    pid = client.post(f"/api/turmas/{t['id']}/posts", json={"text": "Aviso"}, headers=ha).json()[0]["id"]
+    client.post(f"/api/turmas/{t['id']}/posts/{pid}/comments", json={"text": "ok"}, headers=hb)
+    t2 = mk(client, ha, name="Outra", invite=[b["id"]])
+    client.post(f"/api/turmas/{t2['id']}/posts", json={"text": "Outro aviso"}, headers=ha)
+    # Bruno apaga a conta: some só o comentário dele
+    with SessionLocal() as db:
+        drop_user(db, b["id"])
+        db.delete(db.get(User, b["id"]))
+        db.commit()
+        assert db.query(TurmaComment).count() == 0 and db.query(TurmaPost).count() == 2
+    assert [p["comments"] for p in client.get(f"/api/turmas/{t['id']}/posts", headers=ha).json()] == [[]]
+    # apagar a turma leva os avisos junto
+    assert client.delete(f"/api/turmas/{t['id']}", headers=ha).status_code == 200
+    with SessionLocal() as db:
+        assert [p.text for p in db.query(TurmaPost).all()] == ["Outro aviso"]
+
+
+def test_cartao_mostra_o_ultimo_aviso(client):
+    (ha, a), (hb, b), _ = three(client)
+    t = mk(client, ha, invite=[b["id"]])
+    assert client.get("/api/turmas", headers=hb).json()[0]["last"] == ""
+    client.post(f"/api/turmas/{t['id']}/posts", json={"text": "Primeiro"}, headers=ha)
+    client.post(f"/api/turmas/{t['id']}/posts", json={"text": "Prova na\n sexta   às 19h"}, headers=ha)
+    assert client.get("/api/turmas", headers=hb).json()[0]["last"] == "Ana: Prova na sexta às 19h"

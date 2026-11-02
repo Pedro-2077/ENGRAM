@@ -86,6 +86,9 @@ export type TurmaCard = {
 export type TurmaDetail = TurmaCard & { leaders: TPerson[]; members: TPerson[]; requests: TPerson[]; invited?: number };
 export type TurmaInvite = { code: string; left: number; total: number; link: string; link_on: boolean; approve: boolean };
 export type TurmaPreview = { name: string; kind: TurmaKind; color: number; pat: number; n: number; approve: boolean; leader: string; state: "" | "ativo" | "pendente" };
+export type TWho = { id: number; name: string; username: string; avatar: Avatar; role: "" | TurmaRole; label: string };
+export type TComment = { id: number; who: TWho; text: string; at: string; mine: boolean };
+export type TPost = { id: number; who: TWho; text: string; at: string; mine: boolean; comments: TComment[] };
 export type FoundUser = { id: number; name: string; username: string; avatar: Avatar };
 export type UserState = { state: "free" | "mine" | "taken" | "short" | "bad"; suggestions: string[] };
 export type SessionOut = { token: string; email: string; user: Me };
@@ -237,6 +240,10 @@ export const api = {
   turmaLookup: (b: { code?: string; token?: string }) => req<TurmaPreview>("/turmas/lookup?" + (b.token ? "token=" + encodeURIComponent(b.token) : "code=" + encodeURIComponent(b.code || ""))),
   turmaJoin: (b: { code?: string; token?: string }) => req<{ id: number; status: "ativo" | "pendente" }>("/turmas/join", { method: "POST", body: JSON.stringify(b) }),
   turmaSearch: (q: string) => req<{ user: FoundUser | null }>("/turmas/search?q=" + encodeURIComponent(q)),
+  turmaPosts: (id: number) => req<TPost[]>("/turmas/" + id + "/posts"),
+  turmaPost: (id: number, text: string) => req<TPost[]>("/turmas/" + id + "/posts", { method: "POST", body: JSON.stringify({ text }) }),
+  turmaPostDelete: (id: number, pid: number) => req<TPost[]>("/turmas/" + id + "/posts/" + pid, { method: "DELETE" }),
+  turmaComment: (id: number, pid: number, text: string) => req<TPost[]>("/turmas/" + id + "/posts/" + pid + "/comments", { method: "POST", body: JSON.stringify({ text }) }),
   security: () => req<SecurityInfo>("/security"),
   changePassword: (current: string, nw: string, sign_out_others: boolean) => req<{ ok: boolean }>("/security/password", { method: "POST", body: JSON.stringify({ current, new: nw, sign_out_others }) }),
   tfaStart: (password: string) => req<{ secret: string; uri: string }>("/security/2fa/start", { method: "POST", body: JSON.stringify({ password }) }),

@@ -64,7 +64,7 @@ export function Turmas({ token }: { token?: string }) {
                 </button>
                 <span className="tm-cav"><TAv a={t.leader.avatar} name={t.leader.name} cls="lg2" /></span>
                 <div className="tm-cb">
-                  {!wait && t.last && <p className="tm-last"><span>{t.last}</span></p>}
+                  {!wait && <p className="tm-last"><Ico d={TI.mega} s={13} /><span className={t.last ? "" : "mu"}>{t.last || "Nenhum aviso ainda"}</span></p>}
                   {wait && <p className="mu" style={{ fontSize: 13, margin: 0 }}>Um líder precisa aceitar seu pedido. Você recebe um aviso quando entrar.</p>}
                   <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap", gap: 8 }}>
                     {wait ? <span className="badge">Aguardando aprovação</span> : <>

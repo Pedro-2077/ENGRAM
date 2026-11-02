@@ -30,7 +30,7 @@ Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
 5. Commit no PC dele: `git -c user.name="Pedro" -c user.email="pedronit2016@gmail.com" add -A && git ... commit -qm "..."`.
    Não há permissão de apagar: depois do commit, mover `.git/HEAD.lock` e `.git/objects/maintenance.lock` para `.git/stale-...` (mv, não rm).
    Arquivos a apagar vão para `../_to_delete` com mv.
-6. Última entrega: **d74** (próxima: d75). d74 = Turmas parte 1. d73 = Só inglês com espaço extra. d72 = coleção com menos botões (mockup v19). d69 tirou o botão "Ouvir a lição inteira" do leitor; d70 trouxe a aba "Só inglês"; d71 refez a aba como livro da coleção inteira.
+6. Última entrega: **d75** (próxima: d76). d75 = Turmas parte 2 (mural). d74 = Turmas parte 1. d73 = Só inglês com espaço extra. d72 = coleção com menos botões (mockup v19). d69 tirou o botão "Ouvir a lição inteira" do leitor; d70 trouxe a aba "Só inglês"; d71 refez a aba como livro da coleção inteira.
 
 ## Mockups
 - Kit completo (geradores Python, simulador `hz/support.js`, prints) está em `D:\APP de Estudo\mockup-kit.tar.gz`.
@@ -60,7 +60,7 @@ Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
   `pages/InglesEditar.tsx` (Editar texto), `en/MapSentence.tsx`, `en/player.ts` (áudio da frase), `en/lesson.ts` + `en/Audios.tsx`
   (tocador das lições, fixo embaixo, guarda onde parou, Media Session).
 
-## Turmas (APROVADO no mockup "Turmas 4"; **parte 1 implementada no d74**, partes 2 a 4 ainda não)
+## Turmas (APROVADO no mockup "Turmas 4"; **partes 1 (d74) e 2 (d75) implementadas**, partes 3 e 4 ainda não)
 Mockup aprovado: canvas, quadros `Turmas-v4.dc.html` e `Turmas-Mobile-v4.dc.html` (y=74901). Gerador: `D:\APP de Estudo\mockup-kit-extra\genturma4.py`
 (parte do genturma3 → 2 → 1). Ler o HTML do v4 no canvas antes de implementar: é a referência de layout, textos e estados.
 - Menu: item "Turmas" depois de Inglês (barra lateral e barra de baixo no celular).
@@ -86,6 +86,13 @@ Mockup aprovado: canvas, quadros `Turmas-v4.dc.html` e `Turmas-Mobile-v4.dc.html
   Sem a barra Mural · Atividades · Pessoas por enquanto: a página mostra só as pessoas, e a barra volta quando as partes 2 a 4 chegarem. O ⓘ da lista não cita Materiais ainda.
   "Renomear..." e "Apagar turma..." usam os diálogos que já existem no app (mockup só mostrava os itens do menu).
 - **Sem tela ainda (precisam de mockup antes):** visitante sem conta olhando pelo link, rótulo livre do líder (Professora, Monitora; o campo `label` já existe no banco), passar a posse (rota `/turmas/{id}/owner` pronta), cancelar pedido de entrada.
+
+### Turmas · parte 2 (feita, d75)
+- Backend (`app/turmas.py`): tabelas `turma_posts` e `turma_comments`; rotas `GET/POST /turmas/{id}/posts`, `DELETE .../posts/{pid}`, `POST .../posts/{pid}/comments`, `DELETE .../comments/{cid}`. Cada rota devolve o mural inteiro atualizado (50 avisos mais novos, com comentários). Só líder posta (até 2000 letras); todo membro comenta (até 1000, 20 por minuto). Apagar aviso: quem postou ou o dono, e os comentários vão junto. Apagar comentário (rota pronta, **sem botão ainda**): o autor ou um líder. Conta apagada leva os avisos e comentários da pessoa; turma apagada leva tudo.
+- Frontend: `src/turmas/Mural.tsx`; a página da turma voltou a ter a barra **Mural · Pessoas · N** (Mural abre primeiro; o "+" Convidar só aparece em Pessoas, para líderes). Caixa "Escreva um aviso para a turma" (só líder), cartão do aviso com selo do papel, ⋯ "Apagar do mural" (só no aviso próprio, com confirmação que diz o que se perde), comentários abrem/fecham (o primeiro aviso abre já com comentários), campo de comentário em todo aviso (Enter envia). Mural atualiza sozinho a cada 30 s.
+- O cartão da lista agora mostra o último aviso ("Ana: Prova na sexta...") ou "Nenhum aviso ainda".
+- Os estilos das Turmas são importados no `main.tsx` **depois** de `styles.css` (se importar dentro de um componente, o CSS geral ganha e quebra o visual).
+- Cartões automáticos de material e atividade no mural (com mensagem opcional) entram nas partes 3 e 4. Falta tela para: apagar comentário (moderação), aba Atividades.
 
 ## Pendências
 - **Mockup v13** (preparar as palavras por trás logo ao adicionar o texto): publicado, **aguardando aprovação**.
