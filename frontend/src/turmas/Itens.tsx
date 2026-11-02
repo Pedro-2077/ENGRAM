@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, LinkPreview, TItem, TItemDetail, uploadTurmaFile } from "../api";
+import { api, ItemType, LinkPreview, Materia, TItem, TItemDetail, TItems, TTopic, uploadTurmaFile } from "../api";
 import { Confirm, Dots, Ico } from "../components";
 import { ITEM_UI, ItemIcon, TI, useEsc, when } from "./shared";
 
@@ -16,33 +16,117 @@ function openItem(tid: number, iid: number, fail: (m: string) => void) {
     .catch((e) => { w?.close(); fail((e as Error).message); });
 }
 
-/** Aba Atividades (parte 3: só materiais). `sel` é o material aberto, vindo do mural ou de um clique na lista. */
-export function Itens({ tid, lead, owner, sel, setSel, reload, say }: {
-  tid: number; lead: boolean; owner: boolean; sel: number | null; setSel: (id: number | null) => void; reload: number; say: (m: string) => void;
+/** Miniatura desenhada do arquivo (a miniatura real fica para depois). */
+function Thumb({ type, video }: { type: ItemType; video?: boolean }) {
+  if (type === "pdf") return <span className="tm-th pg" aria-hidden="true"><b /><i /><i /><i className="s" /><i /><i className="s" /></span>;
+  if (type === "doc") return <span className="tm-th pg doc" aria-hidden="true"><b /><i /><i /><i className="s" /><i /><i /><i className="s" /></span>;
+  if (type === "ppt") return <span className="tm-th ppt" aria-hidden="true"><b /><i /><i className="s" /></span>;
+  if (type === "link") return <span className={"tm-th vid" + (video ? "" : " web")} aria-hidden="true"><Ico d={video ? TI.play : ITEM_UI.link.d} s={22} /></span>;
+  return <span className="tm-th nat" style={{ background: ITEM_UI[type]?.bg }} aria-hidden="true"><Ico d={ITEM_UI[type]?.d || ITEM_UI.pdf.d} s={22} /></span>;
+}
+
+/** Aba Atividades: itens agrupados por tema, cada um abre e fecha (como o Classroom). */
+export function Itens({ tid, data, err, lead, owner, sel, setSel, refresh, say, editTopic, moveItem }: {
+  tid: number; data: TItems | null; err: string; lead: boolean; owner: boolean; sel: number | null; setSel: (id: number | null) => void;
+  refresh: () => void; say: (m: string) => void; editTopic: (t: TTopic) => void; moveItem: (it: TItem) => void;
 }) {
-  const [items, setItems] = useState<TItem[] | null>(null);
-  const [err, setErr] = useState("");
-  useEffect(() => { api.turmaItems(tid).then((l) => { setItems(l); setErr(""); }).catch((e) => setErr((e as Error).message)); }, [tid, reload, sel]);
+  const [tf, setTf] = useState("all");
+  const [acOpen, setAcOpen] = useState<Record<number, boolean>>({});
+  const [tpOff, setTpOff] = useState<Record<number, boolean>>({});
+  const [ask, setAsk] = useState<{ title: string; body: string; cta: string; go: () => Promise<void> } | null>(null);
+  const [busy, setBusy] = useState(false);
 
   if (sel !== null) return <Detalhe tid={tid} iid={sel} lead={lead} owner={owner} back={() => setSel(null)} say={say} />;
-  if (err && !items) return <p className="err" role="alert">{err}</p>;
-  if (!items) return <p className="mu ex-empty" role="status">Carregando os materiais...</p>;
+  if (err && !data) return <p className="err" role="alert">{err}</p>;
+  if (!data) return <p className="mu ex-empty" role="status">Carregando os materiais...</p>;
+
+  const { topics, items } = data;
+  const filter = tf === "all" || topics.some((t) => String(t.id) === tf) ? tf : "all";
+  type Group = { topic: TTopic | null; rows: TItem[] };
+  const all: Group[] = [{ topic: null, rows: items.filter((x) => x.topic_id === null) }, ...topics.map((t): Group => ({ topic: t, rows: items.filter((x) => x.topic_id === t.id) }))];
+  const groups = all
+    .filter((g) => (filter === "all" ? true : g.topic !== null && String(g.topic.id) === filter))
+    .filter((g) => (g.topic === null ? g.rows.length > 0 : g.rows.length > 0 || lead || filter !== "all"));
+  const anyOpen = topics.some((t) => !tpOff[t.id]) || Object.values(acOpen).some(Boolean);
+  const collapse = () => { if (anyOpen) { setTpOff(Object.fromEntries(topics.map((t) => [t.id, true]))); setAcOpen({}); } else setTpOff({}); };
+  const confirm = async () => {
+    if (!ask) return;
+    setBusy(true);
+    try { await ask.go(); } catch (e) { say((e as Error).message); }
+    setBusy(false); setAsk(null);
+  };
+
   return (
-    <div className="stack" style={{ gap: 12 }}>
-      {items.length > 0 && (
-        <div className="ex-ol" role="list">
-          {items.map((x) => (
-            <div className="ex-li tm-it" role="listitem" key={x.id}>
-              <button type="button" className="tm-itb" onClick={() => setSel(x.id)}>
-                <ItemIcon type={x.type} />
-                <span className="ex-lt" style={{ cursor: "pointer" }}><span className="ex-ltt">{x.title}</span><span className="mu ex-meta">{x.meta} · {when(x.at)}</span></span>
-                <span className="tm-st">{ITEM_UI[x.type]?.label}</span>
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-      {items.length === 0 && <p className="mu ex-empty">Nada aqui ainda.{lead ? " Use o + para adicionar um arquivo ou link." : " Os materiais dos líderes aparecem aqui."}</p>}
+    <div className="stack" style={{ gap: 14 }}>
+      <div className="row tm-fr">
+        {topics.length > 0 && (
+          <label className="tm-tsel"><span className="mu">Tema</span>
+            <select className="field" value={filter} onChange={(e) => setTf(e.target.value)} aria-label="Filtro de temas">
+              <option value="all">Todos os temas</option>
+              {topics.map((t) => <option key={t.id} value={String(t.id)}>{t.name}</option>)}
+            </select>
+          </label>
+        )}
+        <span style={{ flex: 1 }} />
+        {items.length > 0 && <button type="button" className="btn2 tm-sm" onClick={collapse} aria-label={anyOpen ? "Recolher tudo" : "Expandir tudo"}><Ico d="M7 15l5-5 5 5" s={15} /><span className="tm-lbl">{anyOpen ? "Recolher tudo" : "Expandir tudo"}</span></button>}
+      </div>
+
+      {groups.map(({ topic, rows }) => {
+        const open = topic === null || !tpOff[topic.id];
+        return (
+          <section className="tm-sec" key={topic ? topic.id : "none"}>
+            {topic && (
+              <div className="tm-sech">
+                <button type="button" className="tm-sbt" aria-expanded={open} onClick={() => setTpOff((o) => ({ ...o, [topic.id]: open }))}>
+                  <h3>{topic.name}</h3><span className="mu tm-sn2">{rows.length === 1 ? "1 item" : rows.length + " itens"}</span><span className="tm-chev"><Ico d="M6 9l6 6 6-6" s={20} /></span>
+                </button>
+                {lead && <Dots label={"Mais ações do tema " + topic.name} items={[
+                  { label: "Renomear tema...", onClick: () => editTopic(topic) },
+                  { label: "Apagar tema...", sub: "os itens ficam sem tema", danger: true, onClick: () => setAsk({
+                    title: "Apagar o tema “" + topic.name + "”?", body: "Os itens deste tema ficam sem tema. Nada é apagado da turma.", cta: "Apagar tema",
+                    go: async () => { await api.turmaTopicDelete(tid, topic.id); if (tf === String(topic.id)) setTf("all"); say("Tema apagado"); refresh(); } }) },
+                ]} />}
+              </div>
+            )}
+            {open && (
+              <div className="tm-acl">
+                {rows.map((x) => {
+                  const exp = !!acOpen[x.id];
+                  const menu = [
+                    { label: "Mover para tema...", onClick: () => moveItem(x) },
+                    ...(x.mine || owner ? [{ label: "Tirar da turma...", danger: true, onClick: () => setAsk({
+                      title: "Tirar “" + x.title + "” da turma?", body: "A turma deixa de ver este material e o cartão dele some do mural. Quem já estudou o PDF guarda o que fez na própria matéria.", cta: "Tirar da turma",
+                      go: async () => { await api.turmaItemDelete(tid, x.id); say("Material tirado da turma"); refresh(); } }) }] : []),
+                  ];
+                  return (
+                    <div className={"tm-ac" + (exp ? " open" : "")} key={x.id}>
+                      <div className="tm-ach">
+                        <button type="button" className="tm-acb" aria-expanded={exp} onClick={() => setAcOpen((o) => ({ ...o, [x.id]: !exp }))}>
+                          <ItemIcon type={x.type} />
+                          <span className="tm-actw"><span className="tm-act">{x.title}</span><span className="tm-acs">{x.meta} · {when(x.at)}</span></span>
+                          <span className="tm-acm">Item postado: {when(x.at)}</span>
+                          <span className="tm-chev"><Ico d="M6 9l6 6 6-6" s={18} /></span>
+                        </button>
+                        {lead && <Dots label="Mais ações do item" items={menu} />}
+                      </div>
+                      {exp && (
+                        <div className="tm-acx">
+                          <div className="tm-fc"><span className="tm-fct"><b>{x.title}</b><span className="mu">{ITEM_UI[x.type]?.label} · {x.meta.split(" · ").slice(1).join(" · ")}</span></span><Thumb type={x.type} video={/youtu|vimeo/i.test(x.meta)} /></div>
+                          <div className="tm-acf"><span className="mu tm-small">por {x.who.name}{x.mine ? " (você)" : ""}</span><span style={{ flex: 1 }} /><button type="button" className="btn2 tm-sm" onClick={() => setSel(x.id)}>Ver material</button></div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {rows.length === 0 && <p className="mu ex-empty">Nada neste tema ainda.</p>}
+              </div>
+            )}
+          </section>
+        );
+      })}
+      {items.length === 0 && topics.length === 0 && <p className="mu ex-empty">Nada aqui ainda.{lead ? " Use o Criar para adicionar um material ou um tema." : " Os materiais dos líderes aparecem aqui."}</p>}
+
+      {ask && <Confirm title={ask.title} body={ask.body} cta={ask.cta} busy={busy} onCancel={() => !busy && setAsk(null)} onConfirm={confirm} />}
     </div>
   );
 }
@@ -53,6 +137,7 @@ function Detalhe({ tid, iid, lead, owner, back, say }: { tid: number; iid: numbe
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [ask, setAsk] = useState(false);
+  const [study, setStudy] = useState(false);
   useEffect(() => { setD(null); setErr(""); api.turmaItem(tid, iid).then(setD).catch((e) => setErr((e as Error).message)); }, [tid, iid]);
 
   const backBtn = <button type="button" className="lk ex-bk" onClick={back}><Ico d={TI.back} s={16} />Atividades</button>;
@@ -60,11 +145,6 @@ function Detalhe({ tid, iid, lead, owner, back, say }: { tid: number; iid: numbe
   if (!d) return <div className="tm-det">{backBtn}<p className="mu ex-empty" role="status">Carregando...</p></div>;
 
   const canRemove = lead && (d.mine || owner);
-  const study = async () => {
-    setBusy(true);
-    try { const r = await api.turmaItemStudy(tid, d.id); say("PDF colocado na matéria “" + r.materia + "” como fonte"); } catch (e) { say((e as Error).message); }
-    setBusy(false);
-  };
   const remove = async () => {
     setBusy(true);
     try { await api.turmaItemDelete(tid, d.id); say("Material tirado da turma"); back(); } catch (e) { say((e as Error).message); setBusy(false); setAsk(false); }
@@ -90,24 +170,117 @@ function Detalhe({ tid, iid, lead, owner, back, say }: { tid: number; iid: numbe
           <div className="tm-att"><Ico d={ITEM_UI[d.type]?.d || ITEM_UI.pdf.d} s={16} /><span>{d.name} · {bytes(d.size || 0)}</span></div>
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
             <button type="button" className={d.type === "pdf" ? "btn2" : "btn"} onClick={open}>{["pdf", "img", "aud"].includes(d.type) ? "Abrir" : "Baixar"}</button>
-            {d.type === "pdf" && <button type="button" className="btn" disabled={busy} onClick={study}><Ico d={TI.book} s={15} /> {busy ? "Colocando..." : "Estudar com o Engram"}</button>}
+            {d.type === "pdf" && <button type="button" className="btn" onClick={() => setStudy(true)}><Ico d={TI.book} s={15} /> Estudar com o Engram</button>}
           </div>
           {d.type === "pdf" && <p className="mu tm-small">“Estudar com o Engram” põe o PDF numa matéria sua: aí dá para gerar resumo, cartões e questões.</p>}
         </div>
       )}
 
-      {ask && <Confirm title={"Tirar “" + d.title + "” da turma?"} body="A turma deixa de ver este material e o cartão dele some do mural. Quem já abriu ou estudou o PDF guarda o que fez na própria matéria."
+      {ask && <Confirm title={"Tirar “" + d.title + "” da turma?"} body="A turma deixa de ver este material e o cartão dele some do mural. Quem já estudou o PDF guarda o que fez na própria matéria."
         cta="Tirar da turma" busy={busy} onCancel={() => !busy && setAsk(false)} onConfirm={remove} />}
+      {study && <StudyDialog tid={tid} iid={d.id} onClose={() => setStudy(false)} say={say} />}
+    </div>
+  );
+}
+
+// ---------- Estudar com o Engram: em qual matéria? ----------
+function StudyDialog({ tid, iid, turmaName, onClose, say }: { tid: number; iid: number; turmaName?: string; onClose: () => void; say: (m: string) => void }) {
+  const [list, setList] = useState<Materia[] | null>(null);
+  const [sel, setSel] = useState<string>("");
+  const [name, setName] = useState(turmaName || "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEsc(onClose, busy);
+  useEffect(() => { api.materias().then((l) => { setList(l); setSel((s) => s || "new"); }).catch((e) => { setErr((e as Error).message); setList([]); setSel("new"); }); }, []);
+  useEffect(() => { // nome sugerido: o da turma
+    api.turma(tid).then((t) => { setName((n) => n || t.name); setList((l) => { const m = l?.find((x) => x.name.toLowerCase() === t.name.toLowerCase()); if (m) setSel(String(m.id)); return l; }); }).catch(() => {});
+  }, [tid]);
+  const isNew = sel === "new";
+  const go = async () => {
+    setBusy(true); setErr("");
+    try {
+      const r = await api.turmaItemStudy(tid, iid, isNew ? { name: name.trim() } : { materia_id: Number(sel) });
+      say(r.added ? "PDF colocado na matéria “" + r.materia + "” como fonte" : "Esse PDF já era fonte da matéria “" + r.materia + "”");
+      onClose();
+    } catch (e) { setErr((e as Error).message); setBusy(false); }
+  };
+  return (
+    <div className="overlay" onClick={() => !busy && onClose()}>
+      <div className="dialog panel stack tm-dlg" role="dialog" aria-modal="true" aria-label="Estudar com o Engram" onClick={(e) => e.stopPropagation()}>
+        <h2>Estudar com o Engram</h2>
+        <p className="mu tm-small" style={{ marginTop: -6 }}>O PDF vira uma <b>fonte</b> numa matéria sua. Depois você usa o estúdio inteiro nela: Tutor, resumo, cartões e questões, com a sua IA. O que você gerar é só seu, não da turma.</p>
+        <div className="cm-lbl"><span>Em qual matéria?</span>
+          {!list ? <p className="mu tm-small" role="status">Carregando suas matérias...</p> : (
+            <div className="ex-pick">
+              {list.map((m) => (
+                <label className="ex-pk" key={m.id}><input type="radio" name="stm" checked={sel === String(m.id)} onChange={() => setSel(String(m.id))} /><span><b>{m.name}</b><span className="mu">{m.source_count === 1 ? "1 fonte" : m.source_count + " fontes"} · {m.card_count === 1 ? "1 cartão" : m.card_count + " cartões"}</span></span></label>
+              ))}
+              <label className="ex-pk"><input type="radio" name="stm" checked={isNew} onChange={() => setSel("new")} /><span><b>Nova matéria</b><span className="mu">criar uma matéria para esta turma</span></span></label>
+            </div>
+          )}
+        </div>
+        {isNew && <label className="cm-lbl"><span>Nome da matéria nova</span><input className="field" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></label>}
+        {err && <p className="err" role="alert">{err}</p>}
+        <div className="cm-btns"><button type="button" className="btn2" onClick={onClose} disabled={busy}>Cancelar</button><button type="button" className="btn" disabled={busy || !list || (isNew && !name.trim())} onClick={go}>{busy ? "Colocando..." : "Colocar como fonte"}</button></div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- janelas de tema ----------
+export function TopicDialog({ tid, edit, onClose, onDone }: { tid: number; edit: TTopic | null; onClose: () => void; onDone: (msg: string) => void }) {
+  const [name, setName] = useState(edit?.name || "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEsc(onClose, busy);
+  const save = async () => {
+    if (!name.trim()) return;
+    setBusy(true); setErr("");
+    try { if (edit) await api.turmaTopicRename(tid, edit.id, name.trim()); else await api.turmaTopicCreate(tid, name.trim()); onDone(edit ? "Tema renomeado" : "Tema criado"); } catch (e) { setErr((e as Error).message); setBusy(false); }
+  };
+  return (
+    <div className="overlay" onClick={() => !busy && onClose()}>
+      <div className="dialog panel stack tm-dlg" role="dialog" aria-modal="true" aria-label="Tema" onClick={(e) => e.stopPropagation()}>
+        <h2>{edit ? "Renomear tema" : "Novo tema"}</h2>
+        <label className="cm-lbl"><span>Nome do tema</span><input className="field" autoFocus maxLength={80} placeholder="Ex.: Material de apoio" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") save(); }} /></label>
+        <p className="mu tm-small">Temas agrupam atividades e materiais na aba Atividades, como pastas.</p>
+        {err && <p className="err" role="alert">{err}</p>}
+        <div className="cm-btns"><button type="button" className="btn2" onClick={onClose} disabled={busy}>Cancelar</button><button type="button" className="btn" disabled={busy || !name.trim()} onClick={save}>{busy ? "Salvando..." : edit ? "Salvar" : "Criar tema"}</button></div>
+      </div>
+    </div>
+  );
+}
+
+export function MoveDialog({ tid, item, topics, onClose, onDone }: { tid: number; item: TItem; topics: TTopic[]; onClose: () => void; onDone: () => void }) {
+  const [sel, setSel] = useState<number | null>(item.topic_id);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEsc(onClose, busy);
+  const go = async () => { setBusy(true); setErr(""); try { await api.turmaItemMove(tid, item.id, sel); onDone(); } catch (e) { setErr((e as Error).message); setBusy(false); } };
+  return (
+    <div className="overlay" onClick={() => !busy && onClose()}>
+      <div className="dialog panel stack tm-dlg" role="dialog" aria-modal="true" aria-label="Mover para tema" onClick={(e) => e.stopPropagation()}>
+        <h2>Mover para tema</h2>
+        <p className="mu tm-small" style={{ marginTop: -6 }}>{item.title}</p>
+        <div className="ex-pick">
+          {[{ id: null as number | null, name: "Sem tema" }, ...topics].map((o) => (
+            <label className="ex-pk" key={String(o.id)}><input type="radio" name="mvt" checked={sel === o.id} onChange={() => setSel(o.id)} /><span><b>{o.name}</b></span></label>
+          ))}
+        </div>
+        {err && <p className="err" role="alert">{err}</p>}
+        <div className="cm-btns"><button type="button" className="btn2" onClick={onClose} disabled={busy}>Cancelar</button><button type="button" className="btn" disabled={busy} onClick={go}>{busy ? "Movendo..." : "Mover"}</button></div>
+      </div>
     </div>
   );
 }
 
 // ---------- adicionar material ----------
-export function AddMaterial({ tid, onClose, onDone }: { tid: number; onClose: () => void; onDone: (n: number) => void }) {
+export function AddMaterial({ tid, topics, onClose, onDone }: { tid: number; topics: TTopic[]; onClose: () => void; onDone: (n: number) => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [link, setLink] = useState("");
   const [prev, setPrev] = useState<LinkPreview | null>(null);
   const [prevBusy, setPrevBusy] = useState(false);
+  const [topic, setTopic] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [pct, setPct] = useState(0);
@@ -136,10 +309,11 @@ export function AddMaterial({ tid, onClose, onDone }: { tid: number; onClose: ()
   const none = !file && !linkOk;
   const add = async () => {
     setBusy(true); setErr(""); setPct(0);
+    const tp = topic ? Number(topic) : null;
     let n = 0;
     try {
-      if (file) { await uploadTurmaFile(tid, file, msg, setPct); n++; }
-      if (linkOk) { await api.turmaItemLink(tid, { url: lk, title: prev?.title || "", message: n ? "" : msg }); n++; }
+      if (file) { await uploadTurmaFile(tid, file, msg, tp, setPct); n++; }
+      if (linkOk) { await api.turmaItemLink(tid, { url: lk, title: prev?.title || "", message: n ? "" : msg, topic_id: tp }); n++; }
       onDone(n);
     } catch (e) { setErr((e as Error).message); setBusy(false); if (n) onDone(n); }
   };
@@ -156,6 +330,14 @@ export function AddMaterial({ tid, onClose, onDone }: { tid: number; onClose: ()
         {linkOk && (prevBusy ? <p className="mu tm-small" role="status">Buscando a prévia do link...</p> : prev && (
           <div className="tm-lnk sm"><span className={"tm-lth" + (prev.video ? " video" : "")}><Ico d={prev.video ? TI.play : ITEM_UI.link.d} s={18} /></span><span><b>{prev.title}</b><span className="mu">{prev.domain}{prev.video ? " · vídeo" : ""}</span></span></div>
         ))}
+        {topics.length > 0 && (
+          <label className="cm-lbl"><span>Tema <span className="cm-opt">(opcional)</span></span>
+            <select className="field" value={topic} disabled={busy} onChange={(e) => setTopic(e.target.value)}>
+              <option value="">Sem tema</option>
+              {topics.map((t) => <option key={t.id} value={String(t.id)}>{t.name}</option>)}
+            </select>
+          </label>
+        )}
         <label className="cm-lbl"><span>Mensagem no mural <span className="cm-opt">(opcional)</span></span><input className="field" placeholder="Ex.: comecem por aqui" maxLength={2000} value={msg} disabled={busy} onChange={(e) => setMsg(e.target.value)} /></label>
         <p className="mu tm-small">Todo mundo da turma pode abrir o material. Ele aparece no mural.</p>
         {busy && file && <div className="en-pg" aria-label="Enviando"><i style={{ width: Math.round(pct * 100) + "%" }} /></div>}
@@ -165,4 +347,3 @@ export function AddMaterial({ tid, onClose, onDone }: { tid: number; onClose: ()
     </div>
   );
 }
-

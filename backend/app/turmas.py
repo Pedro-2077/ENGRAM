@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from . import profiles
 from .db import get_db
-from .models import Turma, TurmaComment, TurmaItem, TurmaMember, TurmaPost, User
+from .models import Friendship, Turma, TurmaComment, TurmaItem, TurmaMember, TurmaPost, TurmaTopic, User
 from .security import current_user
 
 router = APIRouter(prefix="/api/turmas")
@@ -71,6 +71,8 @@ def _turma(db: Session, tid: int, user: User, lead: bool = False, owner: bool = 
     m = _member(db, tid, user.id) if t else None
     if t is None or m is None:
         raise HTTPException(404, "Turma não encontrada.")
+    if m.status == "convidado":
+        raise HTTPException(403, "Você foi convidado: aceite o convite na lista de turmas.")
     if m.status != "ativo":
         raise HTTPException(403, "Você ainda não entrou: um líder precisa aceitar seu pedido.")
     if owner and m.role != "dono":
@@ -106,13 +108,19 @@ def _last_post(db: Session, tid: int) -> str:
     return (first + ": " + " ".join(p.text.split()))[:140]
 
 
+def _inviter(db: Session, m: TurmaMember) -> str:
+    u = db.get(User, m.invited_by) if m.invited_by else None
+    return (u.display_name or u.username) if u else "Um líder"
+
+
 def _card(db: Session, t: Turma, m: TurmaMember) -> dict:
     ow = _owner_of(db, t.id)
     return {"id": t.id, "name": t.name, "kind": t.kind, "color": t.color, "pat": t.pat, "role": m.role, "status": m.status,
             "n": _count(db, t.id), "approve": t.approve,
             "leader": {"name": (ow.display_name or ow.username) if ow else "", "me": bool(ow and ow.id == m.user_id),
                        "avatar": profiles.avatar_of(ow) if ow else profiles.DEFAULT_AVATAR},
-            "last": _last_post(db, t.id) if m.status == "ativo" else ""}
+            "last": _last_post(db, t.id) if m.status == "ativo" else "",
+            "by": _inviter(db, m) if m.status == "convidado" else ""}
 
 
 def _detail(db: Session, t: Turma, m: TurmaMember) -> dict:
@@ -126,6 +134,8 @@ def _detail(db: Session, t: Turma, m: TurmaMember) -> dict:
     out["members"] = [_person(db, u, mm, m.user_id) for mm, u in act if mm.role == "membro"]
     out["requests"] = ([_person(db, u, mm, m.user_id) for mm, u in sorted(rows, key=lambda x: _aware(x[0].created_at)) if mm.status == "pendente"]
                        if m.role in LEAD else [])
+    out["invites"] = ([_person(db, u, mm, m.user_id) for mm, u in sorted(rows, key=lambda x: _aware(x[0].created_at)) if mm.status == "convidado"]
+                      if m.role in LEAD else [])
     return out
 
 
@@ -193,27 +203,33 @@ class NewIn(BaseModel):
     invite: list[int] = Field(default_factory=list, max_length=MAX_INVITE_AT_ONCE)
 
 
-def _add_people(db: Session, t: Turma, ids: list[int], me_id: int) -> int:
-    """Quem é convidado entra direto como membro (ou deixa de ser pedido pendente). Devolve quantos entraram agora."""
+def _add_people(db: Session, t: Turma, ids: list[int], me_id: int) -> tuple[int, int]:
+    """Amigos entram direto como membros; quem não é amigo recebe um convite e só entra quando aceitar.
+    Quem tinha pedido para entrar e é convidado entra na hora. Devolve (entraram agora, convites enviados)."""
     have = {m.user_id: m for m in db.scalars(select(TurmaMember).where(TurmaMember.turma_id == t.id))}
+    friends = {f for (f,) in db.query(Friendship.friend_id).filter(Friendship.user_id == me_id)}
     room = MAX_MEMBERS - _count(db, t.id)
-    n = 0
+    entered = sent = 0
     for uid in dict.fromkeys(ids):
         u = db.get(User, uid)
         if uid == me_id or u is None or u.deleted_at is not None:
             continue
         cur = have.get(uid)
-        if cur is not None and cur.status == "ativo":
+        if cur is not None and cur.status in ("ativo", "convidado"):
             continue
-        if room <= 0:
-            raise HTTPException(409, f"A turma chegou ao limite de {MAX_MEMBERS} pessoas.")
-        if cur is None:
-            db.add(TurmaMember(turma_id=t.id, user_id=uid, role="membro", status="ativo"))
+        if cur is not None or uid in friends:  # pedido pendente ou amigo: entra
+            if room <= 0:
+                raise HTTPException(409, f"A turma chegou ao limite de {MAX_MEMBERS} pessoas.")
+            if cur is None:
+                db.add(TurmaMember(turma_id=t.id, user_id=uid, role="membro", status="ativo"))
+            else:
+                cur.status = "ativo"
+            room -= 1
+            entered += 1
         else:
-            cur.status = "ativo"
-        room -= 1
-        n += 1
-    return n
+            db.add(TurmaMember(turma_id=t.id, user_id=uid, role="membro", status="convidado", invited_by=me_id))
+            sent += 1
+    return entered, sent
 
 
 @router.post("")
@@ -230,10 +246,10 @@ def criar(body: NewIn, user: User = Depends(current_user), db: Session = Depends
     db.flush()
     m = TurmaMember(turma_id=t.id, user_id=user.id, role="dono", status="ativo")
     db.add(m)
-    invited = _add_people(db, t, body.invite, user.id)
+    entered, sent = _add_people(db, t, body.invite, user.id)
     db.commit()
     out = _detail(db, t, m)
-    out["invited"] = invited
+    out["invited"], out["sent"] = entered, sent
     return out
 
 
@@ -279,6 +295,12 @@ class JoinIn(BaseModel):
 def entrar(body: JoinIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     t = _resolve(db, user, body.code, body.token)
     m = _member(db, t.id, user.id)
+    if m is not None and m.status == "convidado":  # já foi convidado e usou o código: aceitar o convite
+        if _count(db, t.id) >= MAX_MEMBERS:
+            raise HTTPException(409, f"Essa turma chegou ao limite de {MAX_MEMBERS} pessoas.")
+        m.status = "ativo"
+        db.commit()
+        return {"id": t.id, "status": "ativo"}
     if m is not None:
         return {"id": t.id, "status": m.status}
     if _count(db, t.id) >= MAX_MEMBERS:
@@ -287,6 +309,23 @@ def entrar(body: JoinIn, user: User = Depends(current_user), db: Session = Depen
     db.add(TurmaMember(turma_id=t.id, user_id=user.id, role="membro", status=st))
     db.commit()
     return {"id": t.id, "status": st}
+
+
+# ---------- convites que eu recebi ----------
+@router.post("/{tid}/convite/{action}")
+def responder_convite(tid: int, action: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    m = _member(db, tid, user.id)
+    if action not in ("aceitar", "recusar") or m is None or m.status != "convidado":
+        raise HTTPException(404, "Esse convite não existe mais.")
+    if action == "recusar":
+        db.delete(m)
+        db.commit()
+        return {"ok": True}
+    if _count(db, tid) >= MAX_MEMBERS:
+        raise HTTPException(409, f"Essa turma chegou ao limite de {MAX_MEMBERS} pessoas.")
+    m.status = "ativo"
+    db.commit()
+    return {"ok": True, "id": tid}
 
 
 # ---------- uma turma ----------
@@ -328,6 +367,7 @@ def apagar(tid: int, user: User = Depends(current_user), db: Session = Depends(g
     t, _m = _turma(db, tid, user, owner=True)
     _drop_posts(db, TurmaPost.turma_id == tid)
     _drop_items(db, TurmaItem.turma_id == tid)
+    db.execute(delete(TurmaTopic).where(TurmaTopic.turma_id == tid))
     db.execute(delete(TurmaMember).where(TurmaMember.turma_id == tid))
     db.delete(t)
     db.commit()
@@ -395,10 +435,10 @@ class PeopleIn(BaseModel):
 @router.post("/{tid}/members")
 def convidar(tid: int, body: PeopleIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     t, m = _turma(db, tid, user, lead=True)
-    n = _add_people(db, t, body.user_ids, user.id)
+    entered, sent = _add_people(db, t, body.user_ids, user.id)
     db.commit()
     out = _detail(db, t, m)
-    out["invited"] = n
+    out["invited"], out["sent"] = entered, sent
     return out
 
 
@@ -602,6 +642,7 @@ def drop_user_turmas(db: Session, uid: int) -> None:
             else:
                 _drop_posts(db, TurmaPost.turma_id == tid)
                 _drop_items(db, TurmaItem.turma_id == tid)
+                db.execute(delete(TurmaTopic).where(TurmaTopic.turma_id == tid))
                 db.execute(delete(TurmaMember).where(TurmaMember.turma_id == tid))
                 t = db.get(Turma, tid)
                 if t is not None:

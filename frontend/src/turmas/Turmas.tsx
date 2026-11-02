@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, TurmaCard, TurmaDetail, TurmaKind, TurmaPreview } from "../api";
 import { Ico } from "../components";
 import { go } from "../router";
-import { BigCode, KINDS, KIND_LABEL, CoverFields, PeoplePicker, PeopleTabs, Pat, Pick, Prev, ROLE_LABEL, ShareBox, TCOLORS, TAv, TI, pessoas, useEsc, useInvite, useToast } from "./shared";
+import { BigCode, KINDS, KIND_LABEL, CoverFields, PeoplePicker, PeopleTabs, Pat, Pick, Prev, ROLE_LABEL, ShareBox, StrangerNote, TCOLORS, TAv, TI, pessoas, useEsc, useInvite, useToast } from "./shared";
 
 /** Lista de turmas + criar + entrar com código ou link. `token` vem do link de convite (#/t/...). */
 export function Turmas({ token }: { token?: string }) {
@@ -57,17 +57,25 @@ export function Turmas({ token }: { token?: string }) {
         <div className="tm-grid">
           {list.map((t) => {
             const wait = t.status === "pendente";
+            const inv = t.status === "convidado";
+            const reply = async (a: "aceitar" | "recusar") => {
+              try { await api.turmaInviteReply(t.id, a); say(a === "aceitar" ? "Você entrou em “" + t.name + "”" : "Convite recusado"); load(); } catch (e) { say((e as Error).message); load(); }
+            };
             return (
               <div className="tm-card" key={t.id}>
-                <button type="button" className="tm-cov" style={{ background: TCOLORS[t.color] }} onClick={() => go("/turmas/" + t.id)} disabled={wait} aria-label={"Abrir " + t.name}>
+                <button type="button" className="tm-cov" style={{ background: TCOLORS[t.color] }} onClick={() => go("/turmas/" + t.id)} disabled={wait || inv} aria-label={"Abrir " + t.name}>
                   <Pat n={t.pat} /><span className="tm-ct">{t.name}</span><span className="tm-cs">{KIND_LABEL[t.kind]} · {t.leader.me ? "você" : t.leader.name}</span>
                 </button>
                 <span className="tm-cav"><TAv a={t.leader.avatar} name={t.leader.name} cls="lg2" /></span>
                 <div className="tm-cb">
-                  {!wait && <p className="tm-last"><Ico d={TI.mega} s={13} /><span className={t.last ? "" : "mu"}>{t.last || "Nenhum aviso ainda"}</span></p>}
+                  {inv && <p className="tm-last"><Ico d={TI.mega} s={13} /><span><b>{t.by}</b> convidou você para esta turma.</span></p>}
+                  {!wait && !inv && <p className="tm-last"><Ico d={TI.mega} s={13} /><span className={t.last ? "" : "mu"}>{t.last || "Nenhum aviso ainda"}</span></p>}
                   {wait && <p className="mu" style={{ fontSize: 13, margin: 0 }}>Um líder precisa aceitar seu pedido. Você recebe um aviso quando entrar.</p>}
                   <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap", gap: 8 }}>
-                    {wait ? <span className="badge">Aguardando aprovação</span> : <>
+                    {inv ? <>
+                      <span className="mu" style={{ fontSize: 12 }}>{pessoas(t.n)}</span>
+                      <span className="row" style={{ gap: 6, flexWrap: "nowrap" }}><button type="button" className="btn2 tm-sm" onClick={() => reply("recusar")}>Recusar</button><button type="button" className="btn tm-sm" onClick={() => reply("aceitar")}>Aceitar</button></span>
+                    </> : wait ? <span className="badge">Aguardando aprovação</span> : <>
                       <span className="mu" style={{ fontSize: 12 }}>{pessoas(t.n)} · você é {ROLE_LABEL[t.role].toLowerCase()}</span>
                       <button type="button" className="btn ex-cont" onClick={() => go("/turmas/" + t.id)}>Abrir ›</button>
                     </>}
@@ -138,11 +146,12 @@ function Join({ token, onClose, onDone }: { token?: string; onClose: () => void;
             <span className="tm-jic" style={{ background: TCOLORS[found.p.color] }}><Ico d={TI.people} s={22} /></span>
             <span><b>{found.p.name}</b><br /><span className="mu">{KIND_LABEL[found.p.kind]} · {pessoas(found.p.n)} · líder: {found.p.leader}</span></span>
           </div>
-          <p className="mu tm-small">{found.p.state === "ativo" ? "Você já está nessa turma." : found.p.state === "pendente" ? "Seu pedido já foi enviado. Você entra quando um líder aceitar." : found.p.approve ? "Esta turma aprova quem entra: um líder precisa aceitar seu pedido." : "Você entra na hora."}</p>
+          <p className="mu tm-small">{found.p.state === "ativo" ? "Você já está nessa turma." : found.p.state === "convidado" ? "Um líder convidou você para esta turma." : found.p.state === "pendente" ? "Seu pedido já foi enviado. Você entra quando um líder aceitar." : found.p.approve ? "Esta turma aprova quem entra: um líder precisa aceitar seu pedido." : "Você entra na hora."}</p>
           {err && <p className="err" role="alert">{err}</p>}
           <div className="cm-btns">
             <button type="button" className="btn2" onClick={() => (token ? onClose() : (setFound(null), setErr("")))} disabled={busy}>{token ? "Cancelar" : "Voltar"}</button>
             {found.p.state === "" && <button type="button" className="btn" onClick={ask} disabled={busy}>{busy ? "Enviando..." : found.p.approve ? "Pedir para entrar" : "Entrar"}</button>}
+            {found.p.state === "convidado" && <button type="button" className="btn" onClick={ask} disabled={busy}>{busy ? "Entrando..." : "Aceitar convite"}</button>}
             {found.p.state === "ativo" && <button type="button" className="btn" onClick={ask}>Abrir a turma</button>}
             {found.p.state === "pendente" && <button type="button" className="btn" onClick={onClose}>Fechar</button>}
           </div>
@@ -202,6 +211,7 @@ function NewTurma({ onClose, onOpen, onCreated }: { onClose: () => void; onOpen:
           <p className="mu tm-small" style={{ marginTop: -6 }}>Escolha quem já entra. Dá para convidar mais depois.</p>
           <PeopleTabs tab={tab} setTab={(t) => setTab(t as "F" | "S")} />
           <PeoplePicker tab={tab} picked={picked} toggle={toggle} />
+          <StrangerNote picked={picked} />
           {err && <p className="err" role="alert">{err}</p>}
           <div className="cm-btns">
             <button type="button" className="btn2" disabled={busy} onClick={() => create(false)}>Pular</button>
@@ -210,7 +220,7 @@ function NewTurma({ onClose, onOpen, onCreated }: { onClose: () => void; onOpen:
         </>}
 
         {step === 3 && made && <>
-          <div className="en-found"><Ico d={TI.check} s={16} /><span><b>Turma criada{made.invited ? " e " + made.invited + (made.invited === 1 ? " pessoa convidada" : " pessoas convidadas") : ""}</b><br /><span className="mu">Quem foi convidado já vê a turma na lista dele.</span></span></div>
+          <div className="en-found"><Ico d={TI.check} s={16} /><span><b>Turma criada{made.invited ? " e " + made.invited + (made.invited === 1 ? " pessoa adicionada" : " pessoas adicionadas") : ""}{made.sent ? (made.invited ? " · " : " e ") + made.sent + (made.sent === 1 ? " convite enviado" : " convites enviados") : ""}</b><br /><span className="mu">{made.sent ? "Quem não é seu amigo entra quando aceitar o convite." : "Quem foi adicionado já vê a turma na lista dele."}</span></span></div>
           <ShareBox id={made.id} s={share} onBig={() => setBig(true)} say={say} />
           <div className="cm-btns"><button type="button" className="btn" onClick={() => onOpen(made)}>Abrir a turma</button></div>
         </>}

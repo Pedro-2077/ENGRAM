@@ -80,7 +80,7 @@ export function Mural({ tid, lead, say, openItem }: { tid: number; lead: boolean
           <article className="panel tm-post" key={p.id}>
             <div className="tm-ph">
               <TAv a={p.who.avatar} name={p.who.name} />
-              <span style={{ minWidth: 0, flex: 1 }}><b>{p.who.name}</b> {p.ref ? <span className="mu">adicionou um material</span> : <Badge w={p.who} />}<br /><span className="mu" style={{ fontSize: 12.5 }}>{when(p.at)}</span></span>
+              <span style={{ minWidth: 0, flex: 1 }}><b>{p.who.name}</b> <Badge w={p.who} />{p.ref && <span className="mu"> adicionou um material</span>}<br /><span className="mu" style={{ fontSize: 12.5 }}>{when(p.at)}</span></span>
               {p.mine && <Dots label="Mais ações do aviso" items={[{ label: "Apagar do mural", danger: true, onClick: () => setDel(p) }]} />}
             </div>
             {p.text && <p className="tm-ptx">{p.text}</p>}

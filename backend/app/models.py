@@ -337,7 +337,17 @@ class TurmaMember(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
     role: Mapped[str] = mapped_column(String(8), default="membro")  # dono | lider | membro
     label: Mapped[str] = mapped_column(String(30), default="")  # rótulo livre do líder (Professora, Monitora)
-    status: Mapped[str] = mapped_column(String(8), default="ativo")  # ativo | pendente (pedido para entrar)
+    status: Mapped[str] = mapped_column(String(9), default="ativo")  # ativo | pendente (pedido para entrar) | convidado (convite de um líder esperando a pessoa aceitar)
+    invited_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class TurmaTopic(Base):
+    """Tema que agrupa materiais (e, depois, atividades) na aba Atividades, como uma pasta."""
+    __tablename__ = "turma_topics"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    turma_id: Mapped[int] = mapped_column(ForeignKey("turmas.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -352,6 +362,7 @@ class TurmaItem(Base):
     title: Mapped[str] = mapped_column(String(255), default="")
     meta: Mapped[str] = mapped_column(String(120), default="")  # "PDF · 2,4 MB", "Link · youtube.com"
     data_json: Mapped[str] = mapped_column(Text, default="{}")  # arquivo: {stored,name,ext,size}; link: {url,domain}
+    topic_id: Mapped[int | None] = mapped_column(ForeignKey("turma_topics.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 

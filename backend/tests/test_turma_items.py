@@ -53,7 +53,7 @@ def test_arquivo_vira_material_e_cartao_no_mural(client, files):
     assert it["type"] == "pdf" and it["title"] == "Aula 6 - Normalização.pdf" and it["meta"].startswith("PDF · ") and it["who"]["name"] == "Ana" and it["mine"] is True
     assert len(list(files.iterdir())) == 1
     # lista e detalhe (membro vê; de fora não)
-    assert [x["id"] for x in client.get(f"/api/turmas/{tid}/items", headers=hb).json()] == [it["id"]]
+    assert [x["id"] for x in client.get(f"/api/turmas/{tid}/items", headers=hb).json()["items"]] == [it["id"]]
     assert client.get(f"/api/turmas/{tid}/items", headers=hc).status_code == 404
     d = client.get(f"/api/turmas/{tid}/items/{it['id']}", headers=hb).json()
     assert d["name"] == "Aula 6 - Normalização.pdf" and d["size"] == len(PDF) and d["mine"] is False
@@ -123,7 +123,7 @@ def test_tirar_material_leva_arquivo_e_cartao(client, files):
     # apagar só o cartão do mural não tira o material
     pid = client.get(f"/api/turmas/{tid}/posts", headers=ha).json()[0]["id"]
     client.delete(f"/api/turmas/{tid}/posts/{pid}", headers=ha)
-    assert [x["id"] for x in client.get(f"/api/turmas/{tid}/items", headers=ha).json()] == [ia]
+    assert [x["id"] for x in client.get(f"/api/turmas/{tid}/items", headers=ha).json()["items"]] == [ia]
     # apagar a turma leva os arquivos
     client.delete(f"/api/turmas/{tid}", headers=ha)
     assert list(files.iterdir()) == []
@@ -150,3 +150,57 @@ def test_estudar_pdf_com_o_engram(client, files):
     assert again["created_materia"] is False and again["added"] is False and again["source_id"] == j["source_id"]
     # quem é de fora não estuda
     assert client.post(f"/api/turmas/{tid}/items/{pdf}/study", headers=three.__globals__["reg"](client, "Zeca", "zeca", "z@x.com")[0]).status_code == 404
+
+
+def test_temas_agrupam_itens(client, files):
+    (ha, a), (hb, b), (hc, c) = three(client)
+    tid = mk(client, ha, invite=[b["id"]])["id"]
+    assert client.post(f"/api/turmas/{tid}/topics", json={"name": "Provas"}, headers=hb).status_code == 403  # só líder
+    assert client.post(f"/api/turmas/{tid}/topics", json={"name": "   "}, headers=ha).status_code == 422
+    assert client.post(f"/api/turmas/{tid}/topics", json={"name": "x" * 81}, headers=ha).status_code == 422
+    client.post(f"/api/turmas/{tid}/topics", json={"name": "Material  de   Apoio"}, headers=ha)
+    topics = client.post(f"/api/turmas/{tid}/topics", json={"name": "Provas"}, headers=ha).json()
+    assert [x["name"] for x in topics] == ["Material de Apoio", "Provas"]
+    t1, t2 = topics[0]["id"], topics[1]["id"]
+    # já nasce no tema (arquivo e link) ou sem tema
+    f = client.post(f"/api/turmas/{tid}/items/file", files={"file": ("a.pdf", PDF)}, data={"topic_id": str(t1)}, headers=ha).json()
+    l = client.post(f"/api/turmas/{tid}/items/link", json={"url": "https://exemplo.com.br/x", "topic_id": t2}, headers=ha).json()
+    s = up(client, ha, tid, "b.pdf", PDF).json()
+    assert (f["topic_id"], l["topic_id"], s["topic_id"]) == (t1, t2, None)
+    data = client.get(f"/api/turmas/{tid}/items", headers=hb).json()  # membro também vê os temas
+    assert [x["name"] for x in data["topics"]] == ["Material de Apoio", "Provas"] and {x["id"]: x["topic_id"] for x in data["items"]} == {f["id"]: t1, l["id"]: t2, s["id"]: None}
+    assert client.post(f"/api/turmas/{tid}/items/link", json={"url": "https://exemplo.com.br/y", "topic_id": 9999}, headers=ha).status_code == 422
+    # mover
+    assert client.patch(f"/api/turmas/{tid}/items/{s['id']}", json={"topic_id": t2}, headers=hb).status_code == 403
+    assert client.patch(f"/api/turmas/{tid}/items/{s['id']}", json={"topic_id": t2}, headers=ha).json()["topic_id"] == t2
+    assert client.patch(f"/api/turmas/{tid}/items/{s['id']}", json={"topic_id": None}, headers=ha).json()["topic_id"] is None
+    # tema de outra turma não vale
+    other = mk(client, ha, name="Outra")["id"]
+    ot = client.post(f"/api/turmas/{other}/topics", json={"name": "Alheio"}, headers=ha).json()[0]["id"]
+    assert client.patch(f"/api/turmas/{tid}/items/{s['id']}", json={"topic_id": ot}, headers=ha).status_code == 422
+    # renomear e apagar (os itens ficam sem tema)
+    assert client.patch(f"/api/turmas/{tid}/topics/{t1}", json={"name": "Aulas"}, headers=ha).json()[0]["name"] == "Aulas"
+    assert client.patch(f"/api/turmas/{tid}/topics/{ot}", json={"name": "Hack"}, headers=ha).status_code == 404
+    left = client.delete(f"/api/turmas/{tid}/topics/{t1}", headers=ha).json()
+    assert [x["name"] for x in left] == ["Provas"]
+    assert {x["id"]: x["topic_id"] for x in client.get(f"/api/turmas/{tid}/items", headers=ha).json()["items"]}[f["id"]] is None
+    # apagar a turma leva os temas
+    client.delete(f"/api/turmas/{tid}", headers=ha)
+    with SessionLocal() as db:
+        from app.models import TurmaTopic
+        assert [x.name for x in db.query(TurmaTopic).all()] == ["Alheio"]
+
+
+def test_estudar_escolhendo_a_materia(client, files):
+    (ha, a), (hb, b), _ = three(client)
+    tid = mk(client, ha, name="Banco de Dados", invite=[b["id"]])["id"]
+    pdf = up(client, ha, tid, "Aula.pdf", PDF).json()["id"]
+    mine = client.post("/api/materias", json={"name": "Sistemas Operacionais"}, headers=hb).json()["id"]
+    other = client.post("/api/materias", json={"name": "Da Ana"}, headers=ha).json()["id"]
+    r = client.post(f"/api/turmas/{tid}/items/{pdf}/study", json={"materia_id": mine}, headers=hb).json()
+    assert r["materia_id"] == mine and r["materia"] == "Sistemas Operacionais" and r["created_materia"] is False and r["added"] is True
+    assert client.post(f"/api/turmas/{tid}/items/{pdf}/study", json={"materia_id": other}, headers=hb).status_code == 404  # matéria de outra pessoa
+    n = client.post(f"/api/turmas/{tid}/items/{pdf}/study", json={"name": "Meu Banco"}, headers=hb).json()
+    assert n["materia"] == "Meu Banco" and n["created_materia"] is True
+    d = client.post(f"/api/turmas/{tid}/items/{pdf}/study", headers=hb).json()  # sem nada: matéria com o nome da turma
+    assert d["materia"] == "Banco de Dados"

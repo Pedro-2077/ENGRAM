@@ -24,6 +24,8 @@ export const TI = {
   copy: "M9 9h10v10H9z M5 15V5h10",
   screen: "M3 5h18v11H3z M8 20h8 M12 16v4",
   mega: "M4 10v4h3l7 4V6L7 10z M18 9a4 4 0 0 1 0 6",
+  file: "M6 3h9l4 4v14H6z M14 3v5h5 M9 13h6 M9 17h4",
+  folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   book: "M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z M4 19V5",
   upload: "M12 16V4 M7 9l5-5 5 5 M5 20h14",
   play: "M8 5v14l11-7z",
@@ -228,8 +230,8 @@ export function BigCode({ name, s, onClose }: { name: string; s: InviteState; on
 }
 
 // ---------- escolher pessoas (Amigos / Buscar) ----------
-export type Pick = { id: number; name: string; username: string; avatar: AvatarT };
-const asPick = (u: Friend | FoundUser): Pick => ({ id: u.id, name: u.name, username: u.username, avatar: u.avatar });
+export type Pick = { id: number; name: string; username: string; avatar: AvatarT; friend: boolean };
+const asPick = (u: Friend | FoundUser, friend: boolean): Pick => ({ id: u.id, name: u.name, username: u.username, avatar: u.avatar, friend });
 
 export function useFriends() {
   const [list, setList] = useState<Friend[] | null>(null);
@@ -246,6 +248,12 @@ function PickRow({ p, on, off, sub, toggle }: { p: Pick; on: boolean; off?: bool
       <span><b>{p.name}</b><span className="mu">{sub}</span></span>
     </label>
   );
+}
+
+/** Aviso: quem não é amigo recebe um convite em vez de entrar na hora. */
+export function StrangerNote({ picked }: { picked: Record<number, Pick> }) {
+  if (!Object.values(picked).some((p) => !p.friend)) return null;
+  return <p className="mu tm-small tm-note"><Ico d={TI.info} s={14} />Quem não é seu amigo recebe um convite e só entra quando aceitar.</p>;
 }
 
 export function PeopleTabs({ tab, setTab, extra }: { tab: "F" | "S" | "C"; setTab: (t: "F" | "S" | "C") => void; extra?: boolean }) {
@@ -270,18 +278,18 @@ export function PeoplePicker({ tab, picked, toggle, inIds }: { tab: "F" | "S"; p
     if (qq.length < 3) { setRes(null); return; }
     let live = true;
     const h = window.setTimeout(() => {
-      api.turmaSearch(qq).then((r) => { if (live) setRes({ q: qq, user: r.user ? asPick(r.user) : null }); }).catch((e) => { if (live) { setRes(null); setErr((e as Error).message); } });
+      api.turmaSearch(qq).then((r) => { if (live) setRes({ q: qq, user: r.user ? asPick(r.user, !!fr.list?.some((f) => f.id === r.user!.id)) : null }); }).catch((e) => { if (live) { setRes(null); setErr((e as Error).message); } });
     }, 350);
     return () => { live = false; window.clearTimeout(h); };
   }, [qq]);
-  const sub = (p: Pick) => (inIds?.has(p.id) ? "já está na turma" : "@" + p.username);
+  const sub = (p: Pick) => (inIds?.has(p.id) ? "já está na turma" : "@" + p.username + (p.friend ? "" : " · recebe convite"));
   if (tab === "F") {
     return (
       <div className="ex-pick tm-pick">
         {fr.err && <p className="err" role="alert">{fr.err}</p>}
         {!fr.list && !fr.err && <p className="mu tm-small">Carregando amigos...</p>}
         {fr.list && fr.list.length === 0 && <p className="mu tm-small">Você ainda não tem amigos no Engram. Use a aba Buscar, o código ao vivo ou o link da turma.</p>}
-        {fr.list?.map((f) => { const p = asPick(f); return <PickRow key={p.id} p={p} on={!!picked[p.id]} off={inIds?.has(p.id)} sub={sub(p)} toggle={() => toggle(p)} />; })}
+        {fr.list?.map((f) => { const p = asPick(f, true); return <PickRow key={p.id} p={p} on={!!picked[p.id]} off={inIds?.has(p.id)} sub={sub(p)} toggle={() => toggle(p)} />; })}
       </div>
     );
   }

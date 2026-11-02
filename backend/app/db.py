@@ -49,6 +49,13 @@ def migrate() -> None:
         adds["en_sentences"] = [("aud", "VARCHAR(32) NOT NULL DEFAULT ''"), ("map_json", "TEXT NOT NULL DEFAULT '{}'"), ("par", f"BOOLEAN NOT NULL DEFAULT {'FALSE' if pg else '0'}")]
     if insp.has_table("turma_posts"):
         adds["turma_posts"] = [("item_id", "INTEGER REFERENCES turma_items(id) ON DELETE CASCADE")]
+    if insp.has_table("turma_items"):
+        adds["turma_items"] = [("topic_id", "INTEGER REFERENCES turma_topics(id) ON DELETE SET NULL")]
+    if insp.has_table("turma_members"):
+        adds["turma_members"] = [("invited_by", "INTEGER REFERENCES users(id) ON DELETE SET NULL")]
+        if pg:  # a coluna status nasceu com 8 letras; "convidado" tem 9
+            with engine.begin() as cx0:
+                cx0.execute(text("ALTER TABLE turma_members ALTER COLUMN status TYPE VARCHAR(9)"))
     with engine.begin() as cx:
         for table, cols in adds.items():
             have = {c["name"] for c in insp.get_columns(table)}

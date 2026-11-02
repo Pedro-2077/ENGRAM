@@ -1,10 +1,10 @@
 import { ReactNode, useEffect, useState } from "react";
-import { api, TPerson, TurmaDetail } from "../api";
+import { api, TItem, TItems, TPerson, TTopic, TurmaDetail } from "../api";
 import { Confirm, Dots, Ico } from "../components";
 import { go } from "../router";
-import { AddMaterial, Itens } from "./Itens";
+import { AddMaterial, Itens, MoveDialog, TopicDialog } from "./Itens";
 import { Mural } from "./Mural";
-import { BigCode, CoverFields, KIND_LABEL, PeoplePicker, PeopleTabs, Pat, Pick, Prev, ROLE_LABEL, ShareBox, TCOLORS, TAv, TI, pessoas, useEsc, useInvite, useToast } from "./shared";
+import { BigCode, CoverFields, KIND_LABEL, PeoplePicker, PeopleTabs, Pat, Pick, Prev, ROLE_LABEL, ShareBox, StrangerNote, TCOLORS, TAv, TI, pessoas, useEsc, useInvite, useToast } from "./shared";
 
 type Ask = { title: string; body: string; cta: string; go: () => Promise<void> } | null;
 
@@ -12,11 +12,15 @@ type Ask = { title: string; body: string; cta: string; go: () => Promise<void> }
 export function Turma({ id }: { id: number }) {
   const [t, setT] = useState<TurmaDetail | null>(null);
   const [err, setErr] = useState("");
-  const [dlg, setDlg] = useState<"" | "inv" | "cover" | "rename" | "mat">("");
+  const [dlg, setDlg] = useState<"" | "inv" | "cover" | "rename" | "mat" | "topic" | "move">("");
+  const [itemsData, setItemsData] = useState<TItems | null>(null);
+  const [itemsErr, setItemsErr] = useState("");
+  const [editTp, setEditTp] = useState<TTopic | null>(null);
+  const [moving, setMoving] = useState<TItem | null>(null);
+  const [crOpen, setCrOpen] = useState(false);
   const [invTab, setInvTab] = useState<"F" | "S" | "C">("F");
   const [tab, setTabState] = useState<"mural" | "atividades" | "pessoas">("mural");
   const [sel, setSel] = useState<number | null>(null);
-  const [itemsKey, setItemsKey] = useState(0);
   const [big, setBig] = useState(false);
   const [ask, setAsk] = useState<Ask>(null);
   const [busy, setBusy] = useState(false);
@@ -35,6 +39,17 @@ export function Turma({ id }: { id: number }) {
     const h = window.setInterval(() => { if (!document.hidden) api.turma(id).then(setT).catch(() => {}); }, 20000);
     return () => window.clearInterval(h);
   }, [id, lead]);
+
+  const loadItems = () => api.turmaItems(id).then((d) => { setItemsData(d); setItemsErr(""); }).catch((e) => setItemsErr((e as Error).message));
+  useEffect(() => { setItemsData(null); }, [id]);
+  useEffect(() => { if (tab === "atividades" && sel === null) loadItems(); /* eslint-disable-next-line */ }, [tab, sel, id]);
+  useEffect(() => {
+    if (!crOpen) return;
+    const h = (ev: PointerEvent) => { if (!(ev.target as Element).closest(".tm-crm, .tm-crb")) setCrOpen(false); };
+    const k = (ev: KeyboardEvent) => { if (ev.key === "Escape") setCrOpen(false); };
+    document.addEventListener("pointerdown", h); window.addEventListener("keydown", k);
+    return () => { document.removeEventListener("pointerdown", h); window.removeEventListener("keydown", k); };
+  }, [crOpen]);
 
   const run = async (f: () => Promise<TurmaDetail>, ok?: string) => {
     try { setT(await f()); if (ok) say(ok); } catch (e) { say((e as Error).message); }
@@ -109,12 +124,22 @@ export function Turma({ id }: { id: number }) {
           <button role="tab" aria-selected={tab === "atividades"} className={tab === "atividades" ? "on" : ""} onClick={() => setTab("atividades")}>Atividades</button>
           <button role="tab" aria-selected={tab === "pessoas"} className={tab === "pessoas" ? "on" : ""} onClick={() => setTab("pessoas")}>Pessoas · {t.n}</button>
         </div>
-        {tab === "atividades" && lead && sel === null && <button type="button" className="btn en-add" aria-label="Adicionar material" onClick={() => setDlg("mat")}><Ico d={TI.plus} s={16} /><span className="cm-bl">Material</span></button>}
+        {tab === "atividades" && lead && sel === null && (
+          <span className="ex-mw">
+            <button type="button" className="btn en-add tm-crb" aria-label="Criar material ou tema" aria-haspopup="menu" aria-expanded={crOpen} onClick={() => setCrOpen(!crOpen)}><Ico d={TI.plus} s={16} /><span className="cm-bl">Criar</span></button>
+            {crOpen && (
+              <div className="menu ex-menu tm-crm" role="menu">
+                <button role="menuitem" onClick={() => { setCrOpen(false); setDlg("mat"); }}><Ico d={TI.file} s={16} />Material<span className="mu">arquivo ou link</span></button>
+                <button role="menuitem" onClick={() => { setCrOpen(false); setEditTp(null); setDlg("topic"); }}><Ico d={TI.folder} s={16} />Tema<span className="mu">para agrupar os materiais</span></button>
+              </div>
+            )}
+          </span>
+        )}
         {tab === "pessoas" && lead && <button type="button" className="btn en-add" aria-label="Convidar pessoas" onClick={() => { setInvTab("F"); setDlg("inv"); }}><Ico d={TI.plus} s={16} /><span className="cm-bl">Convidar</span></button>}
       </div>
 
       {tab === "mural" && <Mural tid={t.id} lead={lead} say={say} openItem={showItem} />}
-      {tab === "atividades" && <Itens tid={t.id} lead={lead} owner={owner} sel={sel} setSel={setSel} reload={itemsKey} say={say} />}
+      {tab === "atividades" && <Itens tid={t.id} data={itemsData} err={itemsErr} lead={lead} owner={owner} sel={sel} setSel={setSel} refresh={loadItems} say={say} editTopic={(x) => { setEditTp(x); setDlg("topic"); }} moveItem={(x) => { setMoving(x); setDlg("move"); }} />}
 
       {tab === "pessoas" && <div className="stack" style={{ gap: 14 }}>
         {t.requests.length > 0 && <>
@@ -128,6 +153,10 @@ export function Turma({ id }: { id: number }) {
             )))}
           </div>
         </>}
+        {t.invites.length > 0 && <>
+          <span className="mono ex-sec">CONVITES ENVIADOS · {t.invites.length}</span>
+          <div className="ex-ol" role="list">{t.invites.map((p) => personRow(p, <span className="badge">Aguardando resposta</span>))}</div>
+        </>}
         <span className="mono ex-sec">LÍDERES · {t.leaders.length}</span>
         <div className="ex-ol" role="list">{t.leaders.map((p) => personRow(p, personMenu(p)))}</div>
         {t.members.length > 0 && <>
@@ -138,9 +167,11 @@ export function Turma({ id }: { id: number }) {
       </div>}
 
       {dlg === "inv" && <Invite t={t} bigOpen={big} tab={invTab} setTab={setInvTab} share={share} say={say} onBig={() => setBig(true)}
-        onClose={() => setDlg("")} onAdded={(d, n) => { setT(d); setDlg(""); say(n === 1 ? "Convite enviado" : n + " convites enviados"); }}
+        onClose={() => setDlg("")} onAdded={(d) => { setT(d); setDlg(""); const e = d.invited ?? 0, n = d.sent ?? 0; say(n && !e ? (n === 1 ? "Convite enviado. A pessoa entra quando aceitar." : n + " convites enviados. Entram quando aceitarem.") : n ? e + (e === 1 ? " pessoa entrou e " : " pessoas entraram e ") + n + (n === 1 ? " convite foi enviado" : " convites foram enviados") : e === 1 ? "Pessoa adicionada" : e + " pessoas adicionadas"); }}
         onApprove={(v) => setT((c) => (c ? { ...c, approve: v } : c))} />}
-      {dlg === "mat" && <AddMaterial tid={t.id} onClose={() => setDlg("")} onDone={(n) => { setDlg(""); setItemsKey((k) => k + 1); say(n === 1 ? "Material adicionado" : n + " materiais adicionados"); }} />}
+      {dlg === "mat" && <AddMaterial tid={t.id} topics={itemsData?.topics || []} onClose={() => setDlg("")} onDone={(n) => { setDlg(""); loadItems(); say(n === 1 ? "Material adicionado" : n + " materiais adicionados"); }} />}
+      {dlg === "topic" && <TopicDialog tid={t.id} edit={editTp} onClose={() => setDlg("")} onDone={(m) => { setDlg(""); loadItems(); say(m); }} />}
+      {dlg === "move" && moving && <MoveDialog tid={t.id} item={moving} topics={itemsData?.topics || []} onClose={() => setDlg("")} onDone={() => { setDlg(""); loadItems(); say("Item movido"); }} />}
       {dlg === "cover" && <Cover t={t} onClose={() => setDlg("")} onSaved={(d) => { setT(d); setDlg(""); say("Capa salva"); }} />}
       {dlg === "rename" && <Rename t={t} onClose={() => setDlg("")} onSaved={(d) => { setT(d); setDlg(""); say("Turma renomeada"); }} />}
       {ask && <Confirm title={ask.title} body={ask.body} cta={ask.cta} busy={busy} onCancel={() => !busy && setAsk(null)} onConfirm={confirm} />}
@@ -153,7 +184,7 @@ export function Turma({ id }: { id: number }) {
 // ---------- Convidar ----------
 function Invite({ t, tab, setTab, share, say, onBig, bigOpen, onClose, onAdded, onApprove }: {
   t: TurmaDetail; bigOpen: boolean; tab: "F" | "S" | "C"; setTab: (x: "F" | "S" | "C") => void; share: ReturnType<typeof useInvite>; say: (m: string) => void; onBig: () => void;
-  onClose: () => void; onAdded: (d: TurmaDetail, n: number) => void; onApprove: (v: boolean) => void;
+  onClose: () => void; onAdded: (d: TurmaDetail) => void; onApprove: (v: boolean) => void;
 }) {
   const [picked, setPicked] = useState<Record<number, Pick>>({});
   const [busy, setBusy] = useState(false);
@@ -164,7 +195,7 @@ function Invite({ t, tab, setTab, share, say, onBig, bigOpen, onClose, onAdded, 
   const toggle = (p: Pick) => setPicked((c) => { const n = { ...c }; if (n[p.id]) delete n[p.id]; else n[p.id] = p; return n; });
   const send = async () => {
     setBusy(true); setErr("");
-    try { const d = await api.turmaAdd(t.id, Object.keys(picked).map(Number)); onAdded(d, d.invited ?? np); } catch (e) { setErr((e as Error).message); setBusy(false); }
+    try { onAdded(await api.turmaAdd(t.id, Object.keys(picked).map(Number))); } catch (e) { setErr((e as Error).message); setBusy(false); }
   };
   return (
     <div className="overlay" onClick={() => !busy && onClose()}>
@@ -172,6 +203,7 @@ function Invite({ t, tab, setTab, share, say, onBig, bigOpen, onClose, onAdded, 
         <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}><h2 style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Convidar para {t.name}</h2><button type="button" className="more" aria-label="Fechar" onClick={onClose}><Ico d={TI.x} s={16} /></button></div>
         <PeopleTabs tab={tab} setTab={setTab} extra />
         {tab !== "C" && <PeoplePicker tab={tab} picked={picked} toggle={toggle} inIds={inIds} />}
+        {tab !== "C" && <StrangerNote picked={picked} />}
         {tab === "C" && <ShareBox id={t.id} s={share} onBig={onBig} say={say} onApprove={onApprove} />}
         {tab !== "C" && <>
           {err && <p className="err" role="alert">{err}</p>}

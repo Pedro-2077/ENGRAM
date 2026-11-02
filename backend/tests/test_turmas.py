@@ -22,6 +22,8 @@ def three(client):
     ha, a = reg(client, "Ana", "ana", "a@x.com")
     hb, b = reg(client, "Bruno", "bruno", "b@x.com")
     hc, c = reg(client, "Carla", "carla", "c@x.com")
+    for other in (b, c):  # a Ana é amiga dos dois: quem ela convida entra direto
+        client.post("/api/friends", json={"code": other["friend_code"]}, headers=ha)
     return (ha, a), (hb, b), (hc, c)
 
 
@@ -265,3 +267,57 @@ def test_cartao_mostra_o_ultimo_aviso(client):
     client.post(f"/api/turmas/{t['id']}/posts", json={"text": "Primeiro"}, headers=ha)
     client.post(f"/api/turmas/{t['id']}/posts", json={"text": "Prova na\n sexta   às 19h"}, headers=ha)
     assert client.get("/api/turmas", headers=hb).json()[0]["last"] == "Ana: Prova na sexta às 19h"
+
+
+def test_convite_de_quem_nao_e_amigo_vira_pedido(client):
+    (ha, a), (hb, b), (hc, c) = three(client)
+    hd, d = reg(client, "Diego", "diego", "d@x.com")  # não é amigo da Ana
+    t = mk(client, ha, invite=[b["id"], d["id"]])
+    tid = t["id"]
+    assert t["invited"] == 1 and t["sent"] == 1 and t["n"] == 2  # só o amigo entrou
+    assert [p["name"] for p in t["invites"]] == ["Diego"] and [p["name"] for p in t["members"]] == ["Bruno"]
+    # quem recebeu vê o cartão de convite com o nome de quem convidou, mas ainda não entra
+    card = client.get("/api/turmas", headers=hd).json()[0]
+    assert card["status"] == "convidado" and card["by"] == "Ana" and card["last"] == "" and card["n"] == 2
+    assert client.get(f"/api/turmas/{tid}", headers=hd).status_code == 403
+    assert client.get(f"/api/turmas/{tid}/posts", headers=hd).status_code == 403
+    # membro comum não vê convites enviados; convidar de novo não duplica
+    assert client.get(f"/api/turmas/{tid}", headers=hb).json()["invites"] == []
+    d2 = client.post(f"/api/turmas/{tid}/members", json={"user_ids": [d["id"], c["id"]]}, headers=ha).json()
+    assert d2["invited"] == 1 and d2["sent"] == 0 and len(d2["invites"]) == 1
+    # aceitar
+    assert client.post(f"/api/turmas/{tid}/convite/aceitar", headers=hc).status_code == 404  # Carla já entrou como amiga
+    assert client.post(f"/api/turmas/{tid}/convite/aceitar", headers=hd).status_code == 200
+    assert client.get(f"/api/turmas/{tid}", headers=hd).json()["role"] == "membro"
+    assert client.get(f"/api/turmas/{tid}", headers=ha).json()["invites"] == []
+    assert client.post(f"/api/turmas/{tid}/convite/aceitar", headers=hd).status_code == 404  # só vale uma vez
+
+
+def test_recusar_convite_e_cancelar_pelo_lider(client):
+    (ha, a), (hb, b), _ = three(client)
+    hd, d = reg(client, "Diego", "diego", "d@x.com")
+    he, e = reg(client, "Elisa", "elisa", "e@x.com")
+    tid = mk(client, ha)["id"]
+    client.post(f"/api/turmas/{tid}/members", json={"user_ids": [d["id"], e["id"]]}, headers=ha)
+    assert client.post(f"/api/turmas/{tid}/convite/recusar", headers=hd).status_code == 200
+    assert client.get("/api/turmas", headers=hd).json() == []
+    # o líder cancela o convite da Elisa
+    assert client.delete(f"/api/turmas/{tid}/members/{e['id']}", headers=ha).json()["invites"] == []
+    assert client.get("/api/turmas", headers=he).json() == []
+    # convite de volta de quem já tinha pedido para entrar: entra na hora
+    inv = client.get(f"/api/turmas/{tid}/invite", headers=ha).json()
+    client.post("/api/turmas/join", json={"code": inv["code"]}, headers=he)
+    assert client.get("/api/turmas", headers=he).json()[0]["status"] == "pendente"
+    r = client.post(f"/api/turmas/{tid}/members", json={"user_ids": [e["id"]]}, headers=ha).json()
+    assert r["invited"] == 1 and r["sent"] == 0 and r["requests"] == []
+    assert client.get("/api/turmas", headers=he).json()[0]["status"] == "ativo"
+
+
+def test_convidado_que_usa_o_codigo_aceita_o_convite(client):
+    (ha, a), _, _ = three(client)
+    hd, d = reg(client, "Diego", "diego", "d@x.com")
+    tid = mk(client, ha)["id"]
+    client.post(f"/api/turmas/{tid}/members", json={"user_ids": [d["id"]]}, headers=ha)
+    inv = client.get(f"/api/turmas/{tid}/invite", headers=ha).json()
+    assert client.get("/api/turmas/lookup?code=" + inv["code"], headers=hd).json()["state"] == "convidado"
+    assert client.post("/api/turmas/join", json={"code": inv["code"]}, headers=hd).json() == {"id": tid, "status": "ativo"}

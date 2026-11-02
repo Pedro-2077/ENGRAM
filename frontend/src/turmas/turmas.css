@@ -89,3 +89,34 @@
 .tm-drop{display:flex;flex-direction:column;align-items:center;gap:6px;padding:20px;border:1.5px dashed var(--bd);border-radius:12px;background:transparent;color:var(--tx);font:inherit;cursor:pointer;text-align:center}.tm-drop>svg{color:var(--act)}.tm-drop .mu{font-size:12.5px}.tm-drop:hover{border-color:var(--ac)}
 @media (max-width:600px){.tm-ref{margin:0 14px 12px;width:calc(100% - 28px)}.tm-dt{font-size:20px}.tm-it .tm-st{max-width:96px;overflow:hidden;text-overflow:ellipsis}}
 .tm-ph + .tm-ref{margin-top:12px}
+
+/* aba Atividades em acordeão */
+.tm-fr{align-items:flex-end;gap:10px;flex-wrap:wrap}.tm-tsel{display:flex;flex-direction:column;gap:3px;font-size:12px;min-width:170px}.tm-tsel .field{min-height:38px;padding:0 10px}
+.tm-sec{display:flex;flex-direction:column;gap:2px}
+.tm-sech{display:flex;align-items:center;gap:6px;border-bottom:2px solid var(--ac);margin-bottom:4px}
+.tm-sbt{flex:1;min-width:0;display:flex;align-items:center;gap:10px;border:0;background:transparent;color:var(--tx);font:inherit;text-align:left;cursor:pointer;padding:10px 4px}
+.tm-sbt h3{margin:0;font-size:19px;font-weight:600;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tm-sn2{font-size:12.5px}
+.tm-sbt .tm-chev{margin-left:auto}
+.tm-chev{display:inline-flex;color:var(--mu);transition:transform .15s}[aria-expanded="true"]>.tm-chev{transform:rotate(180deg)}
+.tm-acl{display:flex;flex-direction:column}
+.tm-ac{border-bottom:1px solid var(--bd);border-radius:0}.tm-ac.open{background:color-mix(in srgb,var(--ac) 7%,var(--s1));border-radius:12px;border-bottom-color:transparent;margin:4px 0}
+.tm-ach{display:flex;align-items:center;gap:4px;position:relative}
+.tm-acb{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:12px 6px;border:0;background:transparent;color:var(--tx);font:inherit;text-align:left;cursor:pointer;border-radius:12px}
+.tm-acb:hover{background:color-mix(in srgb,var(--tx) 5%,transparent)}
+.tm-actw{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.tm-act{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tm-acs{display:none;font-size:12px;color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tm-acm{font-size:13px;color:var(--mu);white-space:nowrap}
+.tm-acx{display:flex;flex-direction:column;gap:12px;padding:4px 14px 16px 62px}
+.tm-fc{display:flex;align-items:stretch;justify-content:space-between;gap:0;border:1px solid var(--bd);border-radius:12px;background:var(--bg);overflow:hidden;max-width:520px;min-height:76px}
+.tm-fct{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:3px;padding:10px 14px}.tm-fct b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14.5px}.tm-fct .mu{font-size:12.5px}
+.tm-th{width:104px;flex:0 0 104px;border-left:1px solid var(--bd);display:flex;flex-direction:column;gap:5px;padding:9px 11px;box-sizing:border-box;background:#f4f2ee;overflow:hidden}
+.tm-th b{display:block;height:6px;width:70%;border-radius:3px;background:#b8b3a8}.tm-th i{display:block;height:4px;border-radius:2px;background:#d9d5cc}.tm-th i.s{width:60%}
+.tm-th.doc{background:#f1f5fb}.tm-th.doc b{background:#7aa3d9}
+.tm-th.ppt{background:#fbefe2;align-items:flex-start;justify-content:center}.tm-th.ppt b{background:#d9822b;height:9px;width:62%}.tm-th.ppt i{width:80%;background:#e8c9a6}.tm-th.ppt i.s{width:50%}
+.tm-th.vid{background:#c4302b;color:#fff;align-items:center;justify-content:center}.tm-th.vid.web{background:#3b82c4}
+.tm-th.nat{color:#fff;align-items:center;justify-content:center}
+.tm-acf{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tm-crm{width:290px;right:0;left:auto}.tm-crm button{display:grid!important;grid-template-columns:20px 1fr;column-gap:10px;row-gap:2px;align-items:center;text-align:left}.tm-crm button>svg{grid-row:1 / span 2;color:var(--act)}.tm-crm button .mu{grid-column:2;font-size:12px}
+.tm-note{display:flex;gap:6px;align-items:center;color:var(--mu)}.tm-note svg{flex:0 0 auto;color:var(--act)}
+@media (max-width:760px){.tm-acm{display:none}.tm-acs{display:block}.tm-acx{padding:2px 8px 14px 8px}.tm-th{width:84px;flex-basis:84px}.tm-tsel{min-width:0;flex:1 1 140px}.tm-lbl{display:none}.tm-fr .btn2{padding:0 12px}}
+@media (min-width:761px){.tm-acs{display:none}}

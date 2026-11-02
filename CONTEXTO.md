@@ -30,7 +30,7 @@ Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
 5. Commit no PC dele: `git -c user.name="Pedro" -c user.email="pedronit2016@gmail.com" add -A && git ... commit -qm "..."`.
    Não há permissão de apagar: depois do commit, mover `.git/HEAD.lock` e `.git/objects/maintenance.lock` para `.git/stale-...` (mv, não rm).
    Arquivos a apagar vão para `../_to_delete` com mv.
-6. Última entrega: **d77** (próxima: d78). d77 = janelas das Turmas rolam quando não cabem na tela. d76 = Turmas parte 3a (materiais: arquivo e link). d75 = Turmas parte 2 (mural). d74 = Turmas parte 1. d73 = Só inglês com espaço extra. d72 = coleção com menos botões (mockup v19). d69 tirou o botão "Ouvir a lição inteira" do leitor; d70 trouxe a aba "Só inglês"; d71 refez a aba como livro da coleção inteira.
+6. Última entrega: **d76** (próxima: d77). d76 = Turmas parte 3a (materiais: arquivo e link). d75 = Turmas parte 2 (mural). d74 = Turmas parte 1. d73 = Só inglês com espaço extra. d72 = coleção com menos botões (mockup v19). d69 tirou o botão "Ouvir a lição inteira" do leitor; d70 trouxe a aba "Só inglês"; d71 refez a aba como livro da coleção inteira.
 
 ## Mockups
 - Kit completo (geradores Python, simulador `hz/support.js`, prints) está em `D:\APP de Estudo\mockup-kit.tar.gz`.
@@ -41,7 +41,7 @@ Pasta no PC dele: `D:\APP de Estudo\engram`. Fala em português do Brasil.
 - Testar no simulador: `python3 -m http.server 8790` dentro de `hz` + Playwright; matar com `pkill -f "http.server 8790"` **num comando sozinho**.
 - Publicar: `mcp__claude-artifacts__publish_files` (slug acima, `base_version` do `get_artifact`), arquivos `project/X.dc.html` + `project/canvas.json`
   (ler o canvas.json atual antes). Quadros em x=7650 (desktop 1440×900) e x=9170 (celular 390×844), um abaixo do outro a cada 1000 de y.
-  Último do Inglês: v19 em y=70901 (implementado no d72). Turmas: v4 em y=74901 (aprovado, partes 1 a 3a implementadas), **v5 em y=75901 (acordeão com temas, aguardando validação)**.
+  Último do Inglês: v19 em y=70901 (implementado no d72). Turmas: v4 em y=74901 (aprovado, partes 1 a 3a implementadas), **v5 em y=75901 (acordeão com temas, aprovado e implementado no d78)**.
   Os geradores do v15 ao v18 não estão no kit: para um mockup novo, ler o .dc.html mais recente do canvas (Artifact read com `paths`)
   e aplicar trocas no HTML pronto (exemplo: `genen19.py`, guardado em `D:\APP de Estudo\mockup-kit-extra`).
   Se a ferramenta mcp__claude-artifacts não existir, publicar com a ferramenta Artifact: `url` do canvas, `root` = pasta do scratchpad
@@ -104,12 +104,12 @@ Mockup aprovado: canvas, quadros `Turmas-v4.dc.html` e `Turmas-Mobile-v4.dc.html
 
 ### Decisões do Pedro sobre Turmas (02/11, valem para as próximas partes)
 - **Compartilhar Matéria, Coleção e texto do Inglês = visão compartilhada** (não cópia ligada): o aluno lê direto o conteúdo do líder e o **progresso dele fica numa tabela separada** (cartões: tabela de progresso por pessoa; respostas de questões já são por pessoa). Aluno só lê; só o dono do conteúdo gera/edita; Tutor e estudo do aluno usam a IA dele. "Guardar uma cópia para mim" fica como opção. Sair da turma tira o acesso e o progresso fica guardado. A "porta" do acesso é `_own_materia`/`_own_source` (cerca de 47 usos) → passa a aceitar "é seu OU está compartilhado com sua turma (só leitura)". Matéria primeiro; Coleção do Inglês depois (posição de leitura e palavras salvas também por pessoa).
-- **Convite de quem não é amigo vira pedido** (o convidado vê "Convite de ..." com Aceitar/Recusar; líder vê "CONVITES ENVIADOS" em Pessoas). Amigos continuam entrando direto. Está no mockup 5, **ainda não implementado**.
-- **"Estudar com o Engram"** (PDF): ação pessoal do aluno, vira *fonte* numa matéria dele e ele usa o estúdio com a IA dele (o que gerar é só dele). Passa a perguntar "Em qual matéria?" (lista + nova, sugerindo o nome da turma). Para cartões da turma toda, o líder usa o PDF como fonte na própria matéria e compartilha a matéria. Camadas: Matéria/Inglês = ferramentas pessoais; Turma = camada social (pessoas, mural, materiais, atividades).
-- **Corrigir** a tag "Dono"/"Líder" nos cartões automáticos do mural (mostrar também nos cartões "adicionou um material"). Aprovado, **ainda não implementado**.
+- **Convite de quem não é amigo vira pedido** (FEITO no d78): `TurmaMember.status = "convidado"` + `invited_by`; amigos entram direto, os outros veem o cartão "Fulana convidou você" com Aceitar/Recusar (`POST /turmas/{id}/convite/aceitar|recusar`); o líder vê "CONVITES ENVIADOS" em Pessoas e pode cancelar com `DELETE .../members/{uid}` (sem botão ainda). Quem foi convidado e usa o código/link aceita o convite na hora. Convidado ainda não acessa nada da turma (403).
+- **"Estudar com o Engram"** (PDF): ação pessoal do aluno, vira *fonte* numa matéria dele e ele usa o estúdio com a IA dele (o que gerar é só dele). Agora pergunta "Em qual matéria?" (FEITO no d78: lista das matérias dele + "Nova matéria"; já vem marcada a matéria com o nome da turma, se existir, senão "Nova matéria"). Para cartões da turma toda, o líder usa o PDF como fonte na própria matéria e compartilha a matéria. Camadas: Matéria/Inglês = ferramentas pessoais; Turma = camada social (pessoas, mural, materiais, atividades).
+- A tag "Dono"/"Líder" agora aparece também nos cartões automáticos do mural (FEITO no d78).
 - **Pendência (depois):** leitor de documentos dentro da página (como o Classroom) e miniaturas reais do arquivo (PDF primeiro; Word/planilha com limites; PowerPoint difícil, só com LibreOffice no PC).
 - **Não precisa agora:** botão para apagar comentário (moderação).
-- **Aba Atividades vira acordeão com temas** (mockup Turmas 5, aguardando validação): seções por tema que abrem e fecham, filtro de tema, "Recolher tudo", itens que expandem com cartão do arquivo e miniatura, "Seus trabalhos", "+" com Atividade / Material / Tema, "Mover para tema...".
+- **Aba Atividades em acordeão com temas** (mockup Turmas 5, FEITO no d78; tabelas `turma_topics` e `turma_items.topic_id`, rotas `/turmas/{id}/topics`, `PATCH .../items/{iid}` para mover; `GET .../items` agora devolve `{topics, items}`). Ainda sem o filtro Tudo/Atividades/Materiais e sem "Seus trabalhos" (chegam com a parte 4); temas vazios só aparecem para líderes; miniaturas são desenhos por tipo de arquivo: seções por tema que abrem e fecham, filtro de tema, "Recolher tudo", itens que expandem com cartão do arquivo e miniatura, "Seus trabalhos", "+" com Atividade / Material / Tema, "Mover para tema...".
 - **Parte 4 (atividades e entregas) continua NÃO feita:** Tarefa, Questionário, Revisão, Leitura, prazo, "Seu trabalho", "Seus trabalhos", "Quem fez"/"Entregas", Hoje. Questionário/Revisão/Leitura dependem da visão compartilhada; a Tarefa não.
 
 ## Pendências

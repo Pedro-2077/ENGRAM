@@ -80,17 +80,19 @@ export type TurmaKind = "materia" | "curso" | "idioma" | "outro";
 export type TurmaRole = "dono" | "lider" | "membro";
 export type TPerson = { id: number; name: string; username: string; avatar: Avatar; role: TurmaRole; label: string; me: boolean };
 export type TurmaCard = {
-  id: number; name: string; kind: TurmaKind; color: number; pat: number; role: TurmaRole; status: "ativo" | "pendente"; n: number; approve: boolean;
-  leader: { name: string; me: boolean; avatar: Avatar }; last: string;
+  id: number; name: string; kind: TurmaKind; color: number; pat: number; role: TurmaRole; status: "ativo" | "pendente" | "convidado"; n: number; approve: boolean;
+  leader: { name: string; me: boolean; avatar: Avatar }; last: string; by: string;
 };
-export type TurmaDetail = TurmaCard & { leaders: TPerson[]; members: TPerson[]; requests: TPerson[]; invited?: number };
+export type TurmaDetail = TurmaCard & { leaders: TPerson[]; members: TPerson[]; requests: TPerson[]; invites: TPerson[]; invited?: number; sent?: number };
 export type TurmaInvite = { code: string; left: number; total: number; link: string; link_on: boolean; approve: boolean };
-export type TurmaPreview = { name: string; kind: TurmaKind; color: number; pat: number; n: number; approve: boolean; leader: string; state: "" | "ativo" | "pendente" };
+export type TurmaPreview = { name: string; kind: TurmaKind; color: number; pat: number; n: number; approve: boolean; leader: string; state: "" | "ativo" | "pendente" | "convidado" };
 export type TWho = { id: number; name: string; username: string; avatar: Avatar; role: "" | TurmaRole; label: string };
 export type TComment = { id: number; who: TWho; text: string; at: string; mine: boolean };
 export type ItemType = "pdf" | "img" | "doc" | "ppt" | "xls" | "aud" | "link";
 export type TItemBrief = { id: number; kind: "mat" | "atv"; type: ItemType; title: string; meta: string };
-export type TItem = TItemBrief & { who: TWho; at: string; mine: boolean };
+export type TItem = TItemBrief & { who: TWho; at: string; mine: boolean; topic_id: number | null };
+export type TTopic = { id: number; name: string };
+export type TItems = { topics: TTopic[]; items: TItem[] };
 export type TItemDetail = TItem & { url?: string; domain?: string; video?: boolean; name?: string; size?: number; ext?: string };
 export type TPost = { id: number; who: TWho; text: string; at: string; mine: boolean; comments: TComment[]; ref: TItemBrief | null };
 export type LinkPreview = { url: string; domain: string; video: boolean; title: string };
@@ -186,7 +188,7 @@ export function uploadMedia(kind: "img" | "aud", file: Blob, name: string, onPro
 }
 
 /** Envia um arquivo de material da turma (até 25 MB), com progresso (0 a 1). */
-export function uploadTurmaFile(tid: number, file: File, message: string, onProgress?: (p: number) => void): Promise<TItem> {
+export function uploadTurmaFile(tid: number, file: File, message: string, topicId: number | null, onProgress?: (p: number) => void): Promise<TItem> {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open("POST", "/api/turmas/" + tid + "/items/file");
@@ -202,7 +204,7 @@ export function uploadTurmaFile(tid: number, file: File, message: string, onProg
       else reject(new Error(typeof j.detail === "string" ? j.detail : "Não deu para enviar o arquivo (" + x.status + ")."));
     };
     const f = new FormData();
-    f.append("file", file, file.name); f.append("message", message);
+    f.append("file", file, file.name); f.append("message", message); f.append("topic_id", String(topicId || 0));
     x.send(f);
   });
 }
@@ -272,13 +274,18 @@ export const api = {
   turmaPost: (id: number, text: string) => req<TPost[]>("/turmas/" + id + "/posts", { method: "POST", body: JSON.stringify({ text }) }),
   turmaPostDelete: (id: number, pid: number) => req<TPost[]>("/turmas/" + id + "/posts/" + pid, { method: "DELETE" }),
   turmaComment: (id: number, pid: number, text: string) => req<TPost[]>("/turmas/" + id + "/posts/" + pid + "/comments", { method: "POST", body: JSON.stringify({ text }) }),
-  turmaItems: (id: number) => req<TItem[]>("/turmas/" + id + "/items"),
+  turmaItems: (id: number) => req<TItems>("/turmas/" + id + "/items"),
+  turmaItemMove: (id: number, iid: number, topic_id: number | null) => req<TItem>("/turmas/" + id + "/items/" + iid, { method: "PATCH", body: JSON.stringify({ topic_id }) }),
+  turmaTopicCreate: (id: number, name: string) => req<TTopic[]>("/turmas/" + id + "/topics", { method: "POST", body: JSON.stringify({ name }) }),
+  turmaTopicRename: (id: number, tpid: number, name: string) => req<TTopic[]>("/turmas/" + id + "/topics/" + tpid, { method: "PATCH", body: JSON.stringify({ name }) }),
+  turmaTopicDelete: (id: number, tpid: number) => req<TTopic[]>("/turmas/" + id + "/topics/" + tpid, { method: "DELETE" }),
+  turmaInviteReply: (id: number, action: "aceitar" | "recusar") => req<{ ok: boolean }>("/turmas/" + id + "/convite/" + action, { method: "POST" }),
   turmaItem: (id: number, iid: number) => req<TItemDetail>("/turmas/" + id + "/items/" + iid),
   turmaItemDelete: (id: number, iid: number) => req<{ ok: boolean }>("/turmas/" + id + "/items/" + iid, { method: "DELETE" }),
   turmaItemOpen: (id: number, iid: number) => req<{ url: string; external: boolean }>("/turmas/" + id + "/items/" + iid + "/open"),
-  turmaItemStudy: (id: number, iid: number) => req<StudyOut>("/turmas/" + id + "/items/" + iid + "/study", { method: "POST" }),
+  turmaItemStudy: (id: number, iid: number, b: { materia_id?: number; name?: string }) => req<StudyOut>("/turmas/" + id + "/items/" + iid + "/study", { method: "POST", body: JSON.stringify(b) }),
   turmaLinkPreview: (url: string) => req<LinkPreview>("/turmas/link/preview?url=" + encodeURIComponent(url)),
-  turmaItemLink: (id: number, b: { url: string; title: string; message: string }) => req<TItem>("/turmas/" + id + "/items/link", { method: "POST", body: JSON.stringify(b) }),
+  turmaItemLink: (id: number, b: { url: string; title: string; message: string; topic_id: number | null }) => req<TItem>("/turmas/" + id + "/items/link", { method: "POST", body: JSON.stringify(b) }),
   security: () => req<SecurityInfo>("/security"),
   changePassword: (current: string, nw: string, sign_out_others: boolean) => req<{ ok: boolean }>("/security/password", { method: "POST", body: JSON.stringify({ current, new: nw, sign_out_others }) }),
   tfaStart: (password: string) => req<{ secret: string; uri: string }>("/security/2fa/start", { method: "POST", body: JSON.stringify({ password }) }),

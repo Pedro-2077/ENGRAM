@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urljoin, urlparse
 
 import httpx
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from jose import JWTError, jwt
 from pydantic import BaseModel, Field
@@ -24,7 +24,7 @@ from . import profiles
 from .config import settings
 from .db import get_db
 from .media import TYPES as MEDIA_TYPES, sniff
-from .models import Materia, Source, Turma, TurmaItem, TurmaPost, User
+from .models import Materia, Source, Turma, TurmaItem, TurmaPost, TurmaTopic, User
 from .security import ALGO, current_user
 from .turmas import FILES, LEAD, MAX_POST, _aware, _drop_items, _item_brief, _limit, _turma, _who
 
@@ -87,17 +87,27 @@ def _who_of(db: Session, uid: int) -> dict:
 
 
 def _item_out(db: Session, it: TurmaItem, me_id: int) -> dict:
-    return {**_item_brief(it), "who": _who_of(db, it.user_id), "at": _aware(it.created_at).isoformat(), "mine": it.user_id == me_id}
+    return {**_item_brief(it), "who": _who_of(db, it.user_id), "at": _aware(it.created_at).isoformat(), "mine": it.user_id == me_id, "topic_id": it.topic_id}
+
+
+def _topic_ok(db: Session, tid: int, topic_id: int | None) -> int | None:
+    """O tema precisa ser desta turma (0 ou vazio = sem tema)."""
+    if not topic_id:
+        return None
+    tp = db.get(TurmaTopic, topic_id)
+    if tp is None or tp.turma_id != tid:
+        raise HTTPException(422, "Esse tema não existe nesta turma.")
+    return tp.id
 
 
 def _post_card(db: Session, t: Turma, it: TurmaItem, user: User, message: str) -> None:
     db.add(TurmaPost(turma_id=t.id, user_id=user.id, text=(message or "").strip()[:MAX_POST], item_id=it.id))
 
 
-def _new_item(db: Session, t: Turma, user: User, type_: str, title: str, meta: str, data: dict, message: str) -> TurmaItem:
+def _new_item(db: Session, t: Turma, user: User, type_: str, title: str, meta: str, data: dict, message: str, topic_id: int | None = None) -> TurmaItem:
     if (db.scalar(select(func.count()).select_from(TurmaItem).where(TurmaItem.turma_id == t.id)) or 0) >= MAX_ITEMS:
         raise HTTPException(409, f"A turma chegou ao limite de {MAX_ITEMS} materiais.")
-    it = TurmaItem(turma_id=t.id, user_id=user.id, kind="mat", type=type_, title=title[:255], meta=meta[:120], data_json=json.dumps(data))
+    it = TurmaItem(turma_id=t.id, user_id=user.id, kind="mat", type=type_, title=title[:255], meta=meta[:120], data_json=json.dumps(data), topic_id=topic_id)
     db.add(it)
     db.flush()
     _post_card(db, t, it, user, message)
@@ -117,7 +127,7 @@ def _get(db: Session, tid: int, iid: int) -> TurmaItem:
 def listar(tid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     _turma(db, tid, user)
     rows = db.scalars(select(TurmaItem).where(TurmaItem.turma_id == tid).order_by(TurmaItem.created_at.desc(), TurmaItem.id.desc()).limit(MAX_ITEMS)).all()
-    return [_item_out(db, it, user.id) for it in rows]
+    return {"topics": _topics_out(db, tid), "items": [_item_out(db, it, user.id) for it in rows]}
 
 
 @router.get("/{tid}/items/{iid}")
@@ -146,8 +156,9 @@ def apagar_item(tid: int, iid: int, user: User = Depends(current_user), db: Sess
 
 # ---------- arquivo ----------
 @router.post("/{tid}/items/file")
-async def enviar_arquivo(tid: int, file: UploadFile = File(...), message: str = Form(""), user: User = Depends(current_user), db: Session = Depends(get_db)):
+async def enviar_arquivo(tid: int, file: UploadFile = File(...), message: str = Form(""), topic_id: int = Form(0), user: User = Depends(current_user), db: Session = Depends(get_db)):
     t, _m = _turma(db, tid, user, lead=True)
+    topic = _topic_ok(db, tid, topic_id)
     _limit("upload", user.id, 20, 600)
     data = await file.read(MAX_FILE + 1)
     if len(data) > MAX_FILE:
@@ -160,7 +171,7 @@ async def enviar_arquivo(tid: int, file: UploadFile = File(...), message: str = 
     stored = secrets.token_hex(16) + "." + ext
     (FILES / stored).write_bytes(data)
     try:
-        it = _new_item(db, t, user, kind, name, f"{LABEL[kind]} · {_fmt_size(len(data))}", {"stored": stored, "name": name, "ext": ext, "size": len(data)}, message)
+        it = _new_item(db, t, user, kind, name, f"{LABEL[kind]} · {_fmt_size(len(data))}", {"stored": stored, "name": name, "ext": ext, "size": len(data)}, message, topic)
     except Exception:
         (FILES / stored).unlink(missing_ok=True)
         raise
@@ -275,6 +286,7 @@ class LinkIn(BaseModel):
     url: str = Field(max_length=2100)
     title: str = Field(default="", max_length=300)
     message: str = Field(default="", max_length=MAX_POST * 2)
+    topic_id: int | None = None
 
 
 @router.post("/{tid}/items/link")
@@ -284,17 +296,23 @@ def enviar_link(tid: int, body: LinkIn, user: User = Depends(current_user), db: 
     dom = _domain(u)
     video = bool(VIDEO_HOSTS.match((urlparse(u).hostname or "").lower()))
     title = " ".join(body.title.split())[:200] or dom
-    it = _new_item(db, t, user, "link", title, f"Link · {dom}", {"url": u, "domain": dom, "video": video}, body.message)
+    it = _new_item(db, t, user, "link", title, f"Link · {dom}", {"url": u, "domain": dom, "video": video}, body.message, _topic_ok(db, tid, body.topic_id))
     return _item_out(db, it, user.id)
 
 
 # ---------- estudar com o Engram (PDF vira fonte numa matéria de quem estuda) ----------
+class StudyIn(BaseModel):
+    materia_id: int | None = None  # uma matéria que a pessoa já tem
+    name: str = Field(default="", max_length=120)  # ou o nome de uma matéria nova (vazio = nome da turma)
+
+
 @router.post("/{tid}/items/{iid}/study")
-def estudar(tid: int, iid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def estudar(tid: int, iid: int, body: StudyIn | None = Body(default=None), user: User = Depends(current_user), db: Session = Depends(get_db)):
     t, _m = _turma(db, tid, user)
     it = _get(db, tid, iid)
     if it.type != "pdf":
         raise HTTPException(400, "Só PDF vira fonte de estudo.")
+    body = body or StudyIn()
     d = json.loads(it.data_json or "{}")
     p = FILES / d.get("stored", "x")
     if not p.exists():
@@ -306,13 +324,19 @@ def estudar(tid: int, iid: int, user: User = Depends(current_user), db: Session 
     text = text.replace("\x00", "").strip()
     if len(text) < 20:
         raise HTTPException(400, "Não achei texto nesse PDF. PDFs só com imagem ainda não são lidos.")
-    name = t.name.strip()[:120]
-    mat = db.scalar(select(Materia).where(Materia.user_id == user.id, func.lower(Materia.name) == name.lower()))
-    created = mat is None
-    if created:
-        mat = Materia(user_id=user.id, name=name, color=t.color % 5)
-        db.add(mat)
-        db.flush()
+    if body.materia_id:
+        mat = db.get(Materia, body.materia_id)
+        if mat is None or mat.user_id != user.id:
+            raise HTTPException(404, "Matéria não encontrada.")
+        created = False
+    else:
+        name = (body.name.strip() or t.name.strip())[:120]
+        mat = db.scalar(select(Materia).where(Materia.user_id == user.id, func.lower(Materia.name) == name.lower()))
+        created = mat is None
+        if created:
+            mat = Materia(user_id=user.id, name=name, color=t.color % 5)
+            db.add(mat)
+            db.flush()
     title = re.sub(r"\.pdf$", "", it.title, flags=re.I)[:255]
     src = db.scalar(select(Source).where(Source.materia_id == mat.id, Source.user_id == user.id, Source.title == title, Source.kind == "pdf"))
     new_src = src is None or src.text != text
@@ -321,3 +345,67 @@ def estudar(tid: int, iid: int, user: User = Depends(current_user), db: Session 
         db.add(src)
     db.commit()
     return {"materia_id": mat.id, "materia": mat.name, "source_id": src.id, "created_materia": created, "added": new_src}
+
+
+# ---------- temas ----------
+def _topics_out(db: Session, tid: int) -> list[dict]:
+    return [{"id": x.id, "name": x.name} for x in db.scalars(select(TurmaTopic).where(TurmaTopic.turma_id == tid).order_by(TurmaTopic.id))]
+
+
+class TopicIn(BaseModel):
+    name: str = Field(max_length=200)
+
+
+def _topic_name(name: str) -> str:
+    n = " ".join(name.split())
+    if not n or len(n) > 80:
+        raise HTTPException(422, "Dê um nome de até 80 letras para o tema.")
+    return n
+
+
+@router.post("/{tid}/topics")
+def criar_tema(tid: int, body: TopicIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _t, _m = _turma(db, tid, user, lead=True)
+    if (db.scalar(select(func.count()).select_from(TurmaTopic).where(TurmaTopic.turma_id == tid)) or 0) >= 50:
+        raise HTTPException(409, "A turma chegou ao limite de 50 temas.")
+    db.add(TurmaTopic(turma_id=tid, name=_topic_name(body.name)))
+    db.commit()
+    return _topics_out(db, tid)
+
+
+@router.patch("/{tid}/topics/{tpid}")
+def renomear_tema(tid: int, tpid: int, body: TopicIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _t, _m = _turma(db, tid, user, lead=True)
+    tp = db.get(TurmaTopic, tpid)
+    if tp is None or tp.turma_id != tid:
+        raise HTTPException(404, "Esse tema não existe mais.")
+    tp.name = _topic_name(body.name)
+    db.commit()
+    return _topics_out(db, tid)
+
+
+@router.delete("/{tid}/topics/{tpid}")
+def apagar_tema(tid: int, tpid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Os itens do tema ficam sem tema; nada é apagado da turma."""
+    _t, _m = _turma(db, tid, user, lead=True)
+    tp = db.get(TurmaTopic, tpid)
+    if tp is None or tp.turma_id != tid:
+        raise HTTPException(404, "Esse tema não existe mais.")
+    for it in db.scalars(select(TurmaItem).where(TurmaItem.topic_id == tpid)):
+        it.topic_id = None
+    db.delete(tp)
+    db.commit()
+    return _topics_out(db, tid)
+
+
+class MoveIn(BaseModel):
+    topic_id: int | None = None
+
+
+@router.patch("/{tid}/items/{iid}")
+def mover_item(tid: int, iid: int, body: MoveIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _t, _m = _turma(db, tid, user, lead=True)
+    it = _get(db, tid, iid)
+    it.topic_id = _topic_ok(db, tid, body.topic_id)
+    db.commit()
+    return _item_out(db, it, user.id)
