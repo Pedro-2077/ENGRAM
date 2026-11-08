@@ -158,7 +158,7 @@ export function App() {
             {route.name === "materia" && <Materia id={route.id} tool={route.tool} fonte={route.fonte} />}
             {route.name === "organizar" && <Organizar />}
             {route.name === "fonte" && <SourcePage id={route.id} />}
-            {route.name === "estudar" && <Study key={(route.sourceId ?? 0) + "-" + (route.materiaId ?? 0) + (route.deck ?? "")} sourceId={route.sourceId} materiaId={route.materiaId} deck={route.deck} />}
+            {route.name === "estudar" && <Study key={(route.sourceId ?? 0) + "-" + (route.materiaId ?? 0) + (route.deck ?? "") + (route.only ?? "")} sourceId={route.sourceId} materiaId={route.materiaId} deck={route.deck} only={route.only} />}
             {route.name === "ingles" && <Ingles tab={route.tab} col={route.col} />}
             {route.name === "turmas" && <Turmas key={route.token ?? ""} token={route.token} />}
             {route.name === "turma" && <Turma key={route.id} id={route.id} />}

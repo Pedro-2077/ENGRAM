@@ -224,6 +224,8 @@ def due_cards(source_id: int | None = None, materia_id: int | None = None, deck:
         q = q.where(Flashcard.materia_id == materia_id)
     if deck == "en":
         q = q.where(Flashcard.deck == "en")
+    elif deck == "mat":  # só os cartões das matérias (sem as Palavras do Inglês)
+        q = q.where(Flashcard.deck != "en")
     rows = db.execute(q).all()
     mids = {c.materia_id or sm for c, _t, _n, sm in rows if (c.materia_id or sm)}
     names = {m.id: m.name for m in db.scalars(select(Materia).where(Materia.id.in_(mids)))} if mids else {}

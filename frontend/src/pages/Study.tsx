@@ -33,7 +33,7 @@ function Ring({ left, full }: { left: number; full: number }) {
   );
 }
 
-export function Study({ sourceId, materiaId, deck, embedded, onExit }: { sourceId?: number; materiaId?: number; deck?: "en"; embedded?: boolean; onExit?: () => void }) {
+export function Study({ sourceId, materiaId, deck, only, embedded, onExit }: { sourceId?: number; materiaId?: number; deck?: "en"; only?: "mat"; embedded?: boolean; onExit?: () => void }) {
   const [queue, setQueue] = useState<Card[] | null>(null);
   const [total, setTotal] = useState(0);
   const [shown, setShown] = useState(false);
@@ -48,15 +48,15 @@ export function Study({ sourceId, materiaId, deck, embedded, onExit }: { sourceI
   const [now, setNow] = useState(Date.now());
   const [sentN, setSentN] = useState(0); // frases do Inglês que também venceram (a revisão delas vem depois dos cartões)
   const t0 = useRef(Date.now());
-  const global = !sourceId && !materiaId && !deck;
+  const global = !sourceId && !materiaId && !deck && !only;
   const home = sourceId ? "/fonte/" + sourceId : materiaId ? "/materia/" + materiaId : deck ? "/ingles/palavras" : "/";
 
   const load = useCallback(() => {
     setErr(""); setQueue(null);
-    Promise.all([api.due(sourceId, materiaId, deck), global ? api.stats() : Promise.resolve(null)])
+    Promise.all([api.due(sourceId, materiaId, only ?? deck), global ? api.stats() : Promise.resolve(null)])
       .then(([q, s]) => { setQueue(q); setTotal(q.length); setStats(s); setDone(0); setLog([]); setShown(false); setLeft(null); setWaiting([]); setBack([]); t0.current = Date.now(); })
       .catch(() => setErr("Não deu para carregar seus cartões"));
-  }, [sourceId, materiaId, deck, global]);
+  }, [sourceId, materiaId, deck, only, global]);
   useEffect(() => { load(); }, [load]);
 
   const card = queue && queue[0];
@@ -85,7 +85,10 @@ export function Study({ sourceId, materiaId, deck, embedded, onExit }: { sourceI
     const ws = [...waiting].sort((a, b) => a.at - b.at);
     setWaiting([]); setBack((b) => [...b, ...ws.map((w) => w.card.id)]); setQueue(ws.map((w) => w.card)); setShown(false);
   };
-  useEffect(() => { if (finished && global) { api.stats().then((s) => setLeft(s.due_now)).catch(() => setLeft(0)); cardsApi.count().then((c) => setSentN(c.due)).catch(() => setSentN(0)); } }, [finished, global]);
+  useEffect(() => {
+    if (finished && global) api.stats().then((s) => setLeft(s.due_now)).catch(() => setLeft(0));
+    if (finished && (global || deck === "en")) cardsApi.count().then((c) => setSentN(c.due)).catch(() => setSentN(0));
+  }, [finished, global, deck]);
 
   const rate = useCallback(async (r: number) => {
     if (!card) return;
@@ -230,14 +233,14 @@ export function Study({ sourceId, materiaId, deck, embedded, onExit }: { sourceI
           <div className="stack" style={{ gap: 8 }}>
             {more > 0
               ? <button className="btn block" onClick={load}>Continuar com {more > 50 ? "os próximos 50" : more === 1 ? "o 1 que resta" : `os ${more} que restam`}</button>
-              : global && sentN > 0
+              : (global || deck === "en") && sentN > 0
                 ? <button className="btn block" onClick={() => go("/ingles/revisar/hoje")}>Continuar com as frases do Inglês · {sentN}</button>
                 : <button className="btn block" onClick={() => go(home)}>{deck ? "Voltar para Palavras" : "Voltar para Hoje"}</button>}
             {worst && <>
               <button className="btn2 block" onClick={() => go(`/materia/${worst.id}/questoes`)}>Praticar questões de {worst.name}</button>
               <p className="mu" style={{ fontSize: 12, lineHeight: 1.5 }}>Sugestão: foi a matéria em que você mais errou hoje ({plural(worst.bad, "erro", "erros")}). Abre as Questões dentro dela.</p>
             </>}
-            {(more > 0 || (global && sentN > 0)) && <button className="lk" style={{ alignSelf: "center" }} onClick={() => go("/")}>Voltar para Hoje</button>}
+            {(more > 0 || ((global || deck === "en") && sentN > 0)) && <button className="lk" style={{ alignSelf: "center" }} onClick={() => go("/")}>Voltar para Hoje</button>}
           </div>
         </div>
       </div>

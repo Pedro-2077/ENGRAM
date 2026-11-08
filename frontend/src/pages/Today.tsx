@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as RKE } from "react";
 import { go } from "../router";
 import { COLORS, Ico, plural } from "../components";
 import { LANG } from "./Ingles";
@@ -35,46 +35,62 @@ function Web() {
   );
 }
 
-/* trilha do dia: Início → Matérias → Inglês → Tudo em dia */
-const P: [number, number][] = [[14, 96], [200, 36], [400, 96], [586, 36]];
-const D = "M14 96 L200 36 L400 96 L586 36";
-const SEG = [0, 1 / 3, 2 / 3, 1];
-const at = (f: number): [number, number] => {
-  if (f >= 1) return P[3];
-  const k = Math.min(2, Math.floor(f * 3)), t = f * 3 - k;
-  return [P[k][0] + (P[k + 1][0] - P[k][0]) * t, P[k][1] + (P[k + 1][1] - P[k][1]) * t];
-};
+/* trilha do dia: Início → (Matérias) → (Inglês) → Tudo em dia. Só aparecem as etapas que a pessoa tem. */
+export type Stage = { key: string; icon: string; t: string; s: string; tip?: string; go?: () => void };
 const BURST = [[0, -46], [33, -33], [46, 0], [33, 33], [0, 46], [-33, 33], [-46, 0], [-33, -33], [20, -42], [42, 20], [-20, 42], [-42, -20]];
+const layout = (n: number): [number, number][] => Array.from({ length: n }, (_, i) => [14 + (572 * i) / Math.max(1, n - 1), i % 2 === 0 ? 96 : 36]);
 
-function Trail({ f, done, burst, labels }: { f: number; done: boolean; burst: boolean; labels: [string, string][] }) {
-  const cur = done ? -1 : Math.min(3, Math.floor(f * 3 + 1e-6) + 1);
-  const cls = (j: number) => (f >= SEG[j] - 0.001 ? "on" : "") + (j === cur ? " cur" : "");
+function Trail({ f, done, burst, stages }: { f: number; done: boolean; burst: boolean; stages: Stage[] }) {
+  const [hov, setHov] = useState(-1);
+  const n = stages.length, N = n - 1;
+  const P = layout(n);
+  const D = "M" + P.map(([x, y]) => x + " " + y).join(" L");
+  const at = (v: number): [number, number] => {
+    if (v >= 1) return P[N];
+    const k = Math.min(N - 1, Math.floor(v * N)), t = v * N - k;
+    return [P[k][0] + (P[k + 1][0] - P[k][0]) * t, P[k][1] + (P[k + 1][1] - P[k][1]) * t];
+  };
+  const cur = done ? -1 : Math.min(N, Math.floor(f * N + 1e-6) + 1);
+  const cls = (j: number) => (f >= j / N - 0.001 ? "on" : "") + (j === cur ? " cur" : "") + (stages[j].go ? " go" : "") + (j === hov ? " hov" : "");
   const [dx, dy] = at(f);
-  const icons = [START, BOOK, LANG, CHECK];
   const off = (100 * (1 - f)).toFixed(2);
+  const pct = (x: number) => ((x + 20) / 640) * 100;
+  const tipJ = hov >= 0 && stages[hov]?.tip ? hov : -1;
   return (
     <div className="hj-tr">
-      <svg className="hj-svg" viewBox="-20 8 640 118" aria-hidden="true">
-        <defs>
-          <linearGradient id="hjg" x1="0" x2="1"><stop offset="0" style={{ stopColor: "var(--ac)" }} /><stop offset="1" style={{ stopColor: "var(--hj-end)" }} /></linearGradient>
-          <linearGradient id="hjok" x1="0" x2="1"><stop offset="0" style={{ stopColor: "var(--ok)" }} /><stop offset="1" style={{ stopColor: "color-mix(in srgb, var(--ok) 55%, #fff)" }} /></linearGradient>
-          <mask id="hjm" maskUnits="userSpaceOnUse"><path d={D} pathLength={100} fill="none" stroke="#fff" strokeWidth="12" strokeLinecap="round" strokeLinejoin="round" className="hj-mk" style={{ strokeDasharray: 100, strokeDashoffset: off }} /></mask>
-        </defs>
-        <path d={D} className="hj-base" />
-        <path d={D} pathLength={100} className="hj-prog" style={{ strokeDashoffset: off }} />
-        {!done && <path d={D} pathLength={100} className="hj-beam" mask="url(#hjm)" />}
-        {P.map(([x, y], j) => (
-          <g key={j} className={"hj-n " + cls(j)} transform={`translate(${x} ${y})`}>
-            <circle r="26" className="hj-halo" /><circle r="26" className="hj-halo h2" />
-            <circle r="17" className="hj-nb" />
-            <g transform="translate(-9 -9) scale(.75)" className="hj-ni"><path d={icons[j]} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></g>
-          </g>
-        ))}
-        {burst && <g transform={`translate(${P[3][0]} ${P[3][1]})`}>{BURST.map(([x, y], k) => <circle key={k} r="3.4" className="hj-p" style={{ ["--dx" as string]: x + "px", ["--dy" as string]: y + "px", animationDelay: k * 0.03 + "s" }} />)}</g>}
-        <circle cx={dx} cy={dy} r="6" className="hj-dot" />
-      </svg>
+      <div className="hj-sw">
+        <svg className="hj-svg" viewBox="-20 8 640 118">
+          <defs>
+            <linearGradient id="hjg" x1="0" x2="1"><stop offset="0" style={{ stopColor: "var(--ac)" }} /><stop offset="1" style={{ stopColor: "var(--hj-end)" }} /></linearGradient>
+            <linearGradient id="hjok" x1="0" x2="1"><stop offset="0" style={{ stopColor: "var(--ok)" }} /><stop offset="1" style={{ stopColor: "color-mix(in srgb, var(--ok) 55%, #fff)" }} /></linearGradient>
+            <mask id="hjm" maskUnits="userSpaceOnUse"><path d={D} pathLength={100} fill="none" stroke="#fff" strokeWidth="12" strokeLinecap="round" strokeLinejoin="round" className="hj-mk" style={{ strokeDasharray: 100, strokeDashoffset: off }} /></mask>
+          </defs>
+          <path d={D} className="hj-base" />
+          <path d={D} pathLength={100} className="hj-prog" style={{ strokeDashoffset: off }} />
+          {!done && <path d={D} pathLength={100} className="hj-beam" mask="url(#hjm)" />}
+          {P.map(([x, y], j) => {
+            const st = stages[j];
+            const act = st.go ? { role: "button", tabIndex: 0, "aria-label": st.tip, onClick: st.go, onKeyDown: (e: RKE) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); st.go!(); } }, onMouseEnter: () => setHov(j), onMouseLeave: () => setHov(-1), onFocus: () => setHov(j), onBlur: () => setHov(-1) } : { "aria-hidden": true };
+            return (
+              <g key={st.key} className={"hj-n " + cls(j)} transform={`translate(${x} ${y})`} {...act}>
+                <circle r="26" className="hj-halo" /><circle r="26" className="hj-halo h2" />
+                <g className="hj-nz"><circle r="17" className="hj-nb" /><circle r="26" className="hj-hit" />
+                  <g transform="translate(-9 -9) scale(.75)" className="hj-ni"><path d={st.icon} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></g></g>
+              </g>
+            );
+          })}
+          {burst && <g transform={`translate(${P[N][0]} ${P[N][1]})`} aria-hidden="true">{BURST.map(([x, y], k) => <circle key={k} r="3.4" className="hj-p" style={{ ["--dx" as string]: x + "px", ["--dy" as string]: y + "px", animationDelay: k * 0.03 + "s" }} />)}</g>}
+          <circle cx={dx} cy={dy} r="6" className="hj-dot" aria-hidden="true" />
+        </svg>
+        {tipJ >= 0 && <span className="hj-tip" role="tooltip" style={{ left: pct(P[tipJ][0]) + "%", top: ((P[tipJ][1] - 8) / 118) * 100 + "%" }}>{stages[tipJ].tip}</span>}
+      </div>
       <div className="hj-lbls">
-        {labels.map(([t, s], j) => <span key={j} className={cls(j)} style={{ left: ["0%", "34.4%", "65.6%", "100%"][j] }}><b>{t}</b><small>{s}</small></span>)}
+        {stages.map((st, j) => {
+          const left = j === 0 ? "0%" : j === N ? "100%" : pct(P[j][0]) + "%";
+          return st.go
+            ? <button type="button" key={st.key} className={cls(j)} style={{ left }} onClick={st.go} onMouseEnter={() => setHov(j)} onMouseLeave={() => setHov(-1)} tabIndex={-1}><b>{st.t}</b><small>{st.s}</small></button>
+            : <span key={st.key} className={cls(j)} style={{ left }}><b>{st.t}</b><small>{st.s}</small></span>;
+        })}
       </div>
     </div>
   );
@@ -121,7 +137,13 @@ export function Today() {
   const remEn = d ? d.en.words_due + d.en.sentences_due : 0;
   const rem = remMat + remEn;
   const doneN = d ? d.done_mat + d.done_en : 0;
-  const f = !d ? 0 : remMat > 0 ? (1 / 3) * (d.done_mat / (d.done_mat + remMat)) : remEn > 0 ? 1 / 3 + (1 / 3) * (d.done_en / (d.done_en + remEn)) : 1;
+  const hasMat = !!d && (d.materias.length > 0 || d.mat_due > 0 || d.done_mat > 0);
+  const hasEnT = !!d && (d.en.texts > 0 || d.en.words > 0 || d.done_en > 0);
+  // cada etapa do meio é um trecho da trilha: a bolinha anda nele conforme você revisa aquela parte
+  const work = [hasMat && { rem: remMat, done: d ? d.done_mat : 0 }, hasEnT && { rem: remEn, done: d ? d.done_en : 0 }].filter(Boolean) as { rem: number; done: number }[];
+  let f = 1;
+  for (let i = 0; i < work.length; i++) { if (work[i].rem > 0) { f = (i + work[i].done / (work[i].done + work[i].rem)) / (work.length + 1); break; } }
+  if (!d) f = 0;
 
   // a trilha anda do ponto em que estava (quando você volta de uma revisão) até o ponto de agora
   useEffect(() => {
@@ -174,11 +196,12 @@ export function Today() {
 
   const allDone = rem === 0;
   const study = () => go(d.mat_due + d.en.words_due > 0 ? "/estudar" : "/ingles/revisar/hoje");
-  const labels: [string, string][] = [
-    ["Início", plural(doneN, "feito", "feitos")],
-    ["Matérias", remMat ? plural(remMat, "cartão", "cartões") : "em dia"],
-    ["Inglês", remEn ? plural(remEn, "item", "itens") : "em dia"],
-    ["Tudo em dia", rem ? "faltam " + rem : "pronto"],
+  const enGo = () => go(d.en.words_due > 0 ? "/estudar/en" : d.en.sentences_due > 0 ? "/ingles/revisar/hoje" : "/ingles");
+  const stages: Stage[] = [
+    { key: "ini", icon: START, t: "Início", s: plural(doneN, "feito", "feitos") },
+    ...(hasMat ? [{ key: "mat", icon: BOOK, t: "Matérias", s: remMat ? plural(remMat, "cartão", "cartões") : "em dia", tip: remMat ? "Revisar as matérias · " + remMat : "Abrir Matérias", go: () => go(remMat ? "/estudar/materias" : "/materias") }] : []),
+    ...(hasEnT ? [{ key: "en", icon: LANG, t: "Inglês", s: remEn ? plural(remEn, "item", "itens") : "em dia", tip: remEn ? "Revisar o Inglês · " + remEn : "Abrir Inglês", go: enGo }] : []),
+    { key: "fim", icon: CHECK, t: "Tudo em dia", s: rem ? "faltam " + rem : "pronto" },
   ];
   const revLbl = [remMat ? plural(remMat, "cartão", "cartões") : "", d.en.sentences_due ? plural(d.en.sentences_due, "frase", "frases") : "", d.en.words_due ? plural(d.en.words_due, "palavra", "palavras") : ""].filter(Boolean).join(" · ");
   const nx = d.tasks[0];
@@ -192,7 +215,7 @@ export function Today() {
         <Web />
         <span className="hj-glow" aria-hidden="true" />
         <div className="hj-top"><p className="mono">HOJE</p><h1 className="hj-h1">{fullDate()}</h1></div>
-        <Trail f={shownF} done={allDone && shownF >= 1} burst={burst} labels={labels} />
+        <Trail f={shownF} done={allDone && shownF >= 1} burst={burst} stages={stages} />
         <div className="hj-foot">
           <span className="mu"><b style={{ color: "var(--tx)" }}>{doneN} de {doneN + rem}</b> feitos hoje</span>
           {!allDone

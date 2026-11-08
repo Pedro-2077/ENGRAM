@@ -87,3 +87,18 @@ button.hj-c{cursor:pointer;transition:border-color .15s}button.hj-c:hover{border
  .hj-hero,.hj-glow,.hj-wring,.hj-beam,.hj-halo,.hj-li,.hj-c,.hj-p,.hj-tudo{animation:none!important}.hj-li,.hj-c{opacity:1}
  .hj-prog,.hj-mk,.hj-dot{transition:none}
 }
+
+/* bolinhas da trilha que levam a algum lugar */
+.hj-sw{position:relative}
+.hj-hit{fill:transparent}
+.hj-n.go{cursor:pointer;outline:none}
+.hj-nz{transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+.hj-n.go.hov .hj-nz{transform:scale(1.14)}
+.hj-n.go.hov .hj-nb{stroke:var(--act);stroke-width:2}
+.hj-n.go:focus-visible .hj-nb{stroke:var(--act);stroke-width:3}
+.hj-tip{position:absolute;transform:translate(-50%,calc(-100% - 30px));padding:6px 10px;border-radius:8px;background:var(--tx);color:var(--bg);font-size:12.5px;font-weight:600;white-space:nowrap;pointer-events:none;z-index:3;animation:hjtip .18s ease}
+@keyframes hjtip{from{opacity:0;transform:translate(-50%,calc(-100% - 24px))}}
+.hj-lbls>button{position:absolute;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:1px;white-space:nowrap;border:0;background:none;padding:0;font:inherit;cursor:pointer}
+.hj-lbls>button:first-child{transform:none;align-items:flex-start}.hj-lbls>button:last-child{transform:translateX(-100%);align-items:flex-end}
+.hj-lbls>button.on b{color:var(--tx)}.hj-lbls>button.cur b,.hj-lbls>button.hov b{color:var(--act)}
+@media (max-width:600px){.hj-tip{display:none}}

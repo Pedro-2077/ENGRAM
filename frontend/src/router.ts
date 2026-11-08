@@ -8,7 +8,7 @@ export type Route =
   | { name: "materia"; id: number; tool?: MateriaTool; fonte?: number }
   | { name: "organizar" }
   | { name: "fonte"; id: number }
-  | { name: "estudar"; sourceId?: number; materiaId?: number; deck?: "en" }
+  | { name: "estudar"; sourceId?: number; materiaId?: number; deck?: "en"; only?: "mat" }
   | { name: "ingles"; tab: "textos" | "palavras" | "audios"; col?: number }
   | { name: "turmas"; token?: string }
   | { name: "turma"; id: number }
@@ -50,6 +50,7 @@ export function parse(hash: string): Route {
   if (p[0] === "turmas") return { name: "turmas" };
   if (p[0] === "t" && p[1]) return { name: "turmas", token: p[1] };
   if (p[0] === "estudar" && p[1] === "en") return { name: "estudar", deck: "en" };
+  if (p[0] === "estudar" && p[1] === "materias") return { name: "estudar", only: "mat" };
   if (p[0] === "estudar" && p[1] === "m") return { name: "estudar", materiaId: Number(p[2]) || undefined };
   if (p[0] === "estudar") return { name: "estudar", sourceId: Number(p[1]) || undefined };
   if (p[0] === "questoes") return { name: "questoes", sourceId: Number(p[1]) || undefined };
