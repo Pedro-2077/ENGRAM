@@ -9,6 +9,7 @@ import { Editor, dueMs, dueText } from "./MateriaCartoes";
 import { SpeakEn } from "../en/speak";
 import { AddAudio, asQueue, AudMove, AudRename, AudRow, colName, LinkDlg, PLAY, WAVE } from "../en/Audios";
 import { lesson } from "../en/lesson";
+import { cardsApi } from "../en/cardsApi";
 import { Book } from "../en/Book";
 
 export const LANG = "M4 5h7 M7.5 3v2 M5.5 9c1.5 3 3.5 5 6 6 M10 5c-.5 4-2.8 8-6 10 M13 20l4-9 4 9 M14.5 17h5";
@@ -49,9 +50,11 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
   const say = (t: string) => { setToast(t); window.clearTimeout(tRef.current); tRef.current = window.setTimeout(() => setToast(""), 3500); };
   useEffect(() => () => window.clearTimeout(tRef.current), []);
 
+  const [revDue, setDue] = useState<{ due: number; texts: { id: number; title: string; n: number }[] } | null>(null);
   const load = useCallback(() => {
     setErr("");
     Promise.all([api.enTexts(), api.enWords(), api.enCollections(), api.enAudios()]).then(([t, w, c, a]) => { setTexts(t); setWords(w); setCols(c); setAuds(a); }).catch((e) => setErr(e.message || "Não deu para carregar o Inglês."));
+    cardsApi.count().then(setDue).catch(() => setDue(null));
   }, []);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { // o tocador salvou onde parou: atualiza a lista
@@ -202,6 +205,13 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
       </div>
     ) : (
       <>
+        {revDue && revDue.due > 0 && (
+          <div className="panel en-due">
+            <span className="en-dic"><Ico d={CARDS} s={20} /></span>
+            <span className="en-dt"><b>Para revisar hoje: {plural(revDue.due, "frase", "frases")}</b><span className="mu">de {revDue.texts.length > 2 ? revDue.texts.slice(0, 2).map((x) => x.title).join(", ") + " e mais " + (revDue.texts.length - 2) : revDue.texts.map((x) => x.title).join(" e ")}</span></span>
+            <button className="btn" onClick={() => go("/ingles/revisar")}>Revisar</button>
+          </div>
+        )}
         {cols && cols.length > 0 ? (
           <>
             <span className="mono ex-sec">COLEÇÕES</span>
@@ -579,6 +589,9 @@ function whenOf(t: EnText) {
 const nextOf = (ts: EnText[]) => ts.find((t) => !isFin(t)) || ts[0];
 const openText = (t: EnText) => go("/ingles/texto/" + t.id);
 
+const dueOf = (t: EnText) => (t as EnText & { due_n?: number }).due_n || 0;
+const CARDS = "M4 8h12v12H4z M8 4h12v12";
+
 function TextCard({ t, menu }: { t: EnText; menu: { label: string; sub?: string; danger?: boolean; onClick: () => void }[] }) {
   const fin = isFin(t), nw = isNew(t);
   return (
@@ -599,7 +612,7 @@ function TextCard({ t, menu }: { t: EnText; menu: { label: string; sub?: string;
       <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap", gap: 8 }}>
         <span className="mu" style={{ fontSize: 12 }}>{statusOf(t)}</span>
         <span className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
-          {fin ? <span className="badge ok">Concluído</span> : nw && <span className="badge">Novo</span>}
+          {dueOf(t) > 0 ? <span className="badge en-dueb">{dueOf(t)} para revisar</span> : fin ? <span className="badge ok">Concluído</span> : nw && <span className="badge">Novo</span>}
           <span className="ex-go">{ctaOf(t)} ›</span>
         </span>
       </div>
@@ -673,7 +686,7 @@ function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, 
             <div key={t.id} className="ex-li" role="listitem">
               <span className="ex-ln">{i + 1}</span>
               <button type="button" className="ex-lt" onClick={() => openText(t)}>
-                <span className="ex-ltt">{t.title}{isFin(t) ? <span className="badge ok"><Ico d={CHECK} s={12} />Concluído</span> : nx && nx.id === t.id && <span className="badge ex-nb">Próximo</span>}</span>
+                <span className="ex-ltt">{t.title}{dueOf(t) > 0 ? <span className="badge en-dueb">{dueOf(t)} para revisar</span> : isFin(t) ? <span className="badge ok"><Ico d={CHECK} s={12} />Concluído</span> : nx && nx.id === t.id && <span className="badge ex-nb">Próximo</span>}</span>
                 <span className="mu ex-meta">{plural(t.n, "frase", "frases")} · {statusOf(t)} · <Ico d={MIC} s={11} /> {t.aud_n}/{t.n}</span>
                 {!isFin(t) && <span className="en-pg"><i style={{ width: pctOf(t) + "%" }} /></span>}
               </button>

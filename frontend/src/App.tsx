@@ -17,6 +17,7 @@ import { Research } from "./pages/Research";
 import { Exam } from "./pages/Exam";
 import { Notebook } from "./pages/Notebook";
 import { Ingles } from "./pages/Ingles";
+import { InglesRevisar } from "./pages/InglesRevisar";
 import { InglesTexto } from "./pages/InglesTexto";
 import { LessonBar } from "./en/Audios";
 import { InglesEditar } from "./pages/InglesEditar";
@@ -116,7 +117,7 @@ export function App() {
   if (!logged) return <><AvatarDefs /><Login onDone={() => setLogged(true)} theme={theme} setTheme={setTheme} ThemePicker={ThemePicker} /></>;
   if (me?.deletion) return <><AvatarDefs /><Excluida purgeAt={me.deletion.purge_at} onLogout={logout} /></>;
 
-  const active = ["materias", "materia", "organizar", "fonte", "pesquisar", "questoes", "escrever", "prova"].includes(route.name) ? "materias" : route.name === "ingles-texto" || route.name === "ingles-editar" || (route.name === "estudar" && route.deck) ? "ingles" : route.name === "turmas" || route.name === "turma" ? "turmas" : route.name === "estudar" ? "hoje" : route.name;
+  const active = ["materias", "materia", "organizar", "fonte", "pesquisar", "questoes", "escrever", "prova"].includes(route.name) ? "materias" : route.name === "ingles-texto" || route.name === "ingles-editar" || route.name === "ingles-revisar" || (route.name === "estudar" && route.deck) ? "ingles" : route.name === "turmas" || route.name === "turma" ? "turmas" : route.name === "estudar" ? "hoje" : route.name;
   const nav = [
     { id: "hoje", label: "Hoje", path: "/" },
     { id: "materias", label: "Matérias", path: "/materias" },
@@ -160,6 +161,7 @@ export function App() {
             {route.name === "turmas" && <Turmas key={route.token ?? ""} token={route.token} />}
             {route.name === "turma" && <Turma key={route.id} id={route.id} />}
             {route.name === "ingles-texto" && <InglesTexto key={route.id} id={route.id} />}
+            {route.name === "ingles-revisar" && <InglesRevisar key={(route.tid || 0) + ":" + (route.ids || []).join(",")} tid={route.tid} ids={route.ids} />}
             {route.name === "ingles-editar" && <InglesEditar key={route.id} id={route.id} idx={route.idx} />}
             {route.name === "questoes" && <Practice key={route.sourceId ?? 0} sourceId={route.sourceId} />}
             {route.name === "escrever" && <Essays key={route.sourceId ?? 0} sourceId={route.sourceId} />}

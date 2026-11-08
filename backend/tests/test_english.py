@@ -417,3 +417,37 @@ def test_collection_book_and_phrase(client, auth):
     h2 = {"Authorization": "Bearer " + other}
     assert client.get(f"/api/en/collections/{col['id']}/book", headers=h2).status_code == 404
     assert client.post(f"/api/en/sentences/{sid}/phrase", json={"text": "a small house"}, headers=h2).status_code == 404
+
+
+def test_sentences_as_cards(client, auth):
+    t = client.post("/api/en/texts", json={"title": "Lição", "text": "One small step. Two big dogs. Three red cars."}, headers=auth).json()
+    tid = t["text"]["id"]
+    sids = [s["id"] for s in client.get(f"/api/en/texts/{tid}", headers=auth).json()["sentences"]]
+    cards = client.get(f"/api/en/texts/{tid}/cards", headers=auth).json()
+    assert cards[str(sids[0])]["intervals"] == {"0": "10 min", "1": "1 d", "2": "1 d", "3": "3 d"} and cards[str(sids[0])]["last"] == -1
+    r = client.post(f"/api/en/sentences/{sids[0]}/rate", json={"rating": 0}, headers=auth).json()
+    assert r["last"] == 0 and r["back"] in ("10 min", "9 min")
+    r = client.post(f"/api/en/sentences/{sids[1]}/rate", json={"rating": 2}, headers=auth).json()
+    assert r["intervals"]["2"] == "4 d" and r["back"] == "1 d"
+    assert client.post(f"/api/en/sentences/{sids[1]}/rate", json={"rating": 5}, headers=auth).status_code == 422
+    # nada vence agora (Errei volta em 10 min)
+    assert client.get("/api/en/review/count", headers=auth).json()["due"] == 0
+    assert client.get("/api/en/texts", headers=auth).json()[0]["rated_n"] == 2
+    # força a frase errada a vencer
+    from app.db import SessionLocal
+    from app.english import EnSentCard
+    from datetime import datetime, timedelta, timezone
+    with SessionLocal() as db:
+        c = db.query(EnSentCard).filter(EnSentCard.sentence_id == sids[0]).one()
+        c.due = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.commit()
+    cnt = client.get("/api/en/review/count", headers=auth).json()
+    assert cnt["due"] == 1 and cnt["texts"][0]["id"] == tid
+    rv = client.get("/api/en/review", headers=auth).json()
+    assert rv["items"][0]["sentence"]["id"] == sids[0] and rv["items"][0]["text_title"] == "Lição" and rv["next"]
+    assert client.get("/api/en/texts", headers=auth).json()[0]["due_n"] == 1
+    # outro usuário não mexe
+    h2 = {"Authorization": "Bearer " + client.post("/api/auth/register", json={"name": "B", "username": "bbb22", "email": "b22@x.com", "password": "123456"}).json()["token"]}
+    assert client.post(f"/api/en/sentences/{sids[0]}/rate", json={"rating": 2}, headers=h2).status_code == 404
+    assert client.request("DELETE", f"/api/en/texts/{tid}", headers=auth).status_code == 204
+    assert client.get("/api/en/review/count", headers=auth).json()["due"] == 0

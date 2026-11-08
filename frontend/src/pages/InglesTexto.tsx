@@ -8,6 +8,7 @@ import { Player, usePlayer } from "../en/player";
 import { TERM_COLORS } from "../en/MapSentence";
 import { autoAlign } from "../en/align";
 import { mmss } from "../cards/CardMedia";
+import { cardsApi, NEW_CARD, RATE_LABELS, SCard } from "../en/cardsApi";
 
 const SPK = "M4 10v4h4l5 4V6L8 10z M16.5 9a4 4 0 0 1 0 6 M19 6.5a7.5 7.5 0 0 1 0 11";
 const BOOKM = "M6 3h12v18l-6-4-6 4z";
@@ -71,6 +72,10 @@ export function InglesTexto({ id }: { id: number }) {
   const [typed, setTyped] = useState("");
   const [res, setRes] = useState<ReturnType<typeof compare> | null>(null);
   const [done, setDone] = useState(false);
+  // cada frase é um cartão de revisão (Errei / Difícil / Bom / Fácil), como nos cartões das matérias
+  const [cards, setCards] = useState<Record<string, SCard>>({});
+  const [srsOn, setSrsOn] = useState(false);
+  const [sess, setSess] = useState<Record<number, number>>({});
   const [del, setDel] = useState(false);
   const [toast, setToast] = useState("");
   // palavras do trecho: 1 chamada a cada 10 frases, só quando a pessoa toca numa palavra ou pede a tradução
@@ -84,6 +89,7 @@ export function InglesTexto({ id }: { id: number }) {
   const load = useCallback(() => {
     setErr("");
     api.enText(id).then((r) => { setText(r.text); setSents(r.sentences); setI(r.text.pos); }).catch((e) => setErr(e.message || "Não deu para abrir o texto."));
+    cardsApi.ofText(id).then((c) => { setCards(c); setSrsOn(true); }).catch(() => setSrsOn(false));
   }, [id]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => () => { stopSpeak(); window.clearTimeout(tRef.current); window.clearTimeout(saveRef.current); }, []);
@@ -116,6 +122,15 @@ export function InglesTexto({ id }: { id: number }) {
   const next = () => { if (i >= n - 1) { setDone(true); pl.stop(); api.enPatch(id, { pos: n - 1 }).then(setText).catch(() => {}); } else moveTo(i + 1); };
 
   const speak = (_t?: string) => pl.toggle();
+
+  const cardOf = (sid?: number): SCard => (sid && cards[String(sid)]) || NEW_CARD;
+  const rateIt = (r: number) => {
+    if (!s) return;
+    const sid = s.id;
+    setSess((m) => ({ ...m, [sid]: r }));
+    cardsApi.rate(sid, r).then((c) => setCards((m) => ({ ...m, [String(sid)]: c }))).catch((e) => say("Não deu para salvar como foi: " + (e as Error).message));
+    next();
+  };
 
   const ensurePrep = (idx: number): Promise<EnSentence[] | null> => {
     const b = Math.floor(idx / WB);
@@ -236,6 +251,7 @@ export function InglesTexto({ id }: { id: number }) {
       else if (e.key === "ArrowLeft") { e.preventDefault(); moveTo(i - 1); }
       else if (e.key === " ") { e.preventDefault(); speak(s.en); }
       else if ((e.key === "t" || e.key === "T") && tab === "ler") { e.preventDefault(); if (shown) setShown(false); else showTr(); }
+      else if (srsOn && shown && tab === "ler" && ["1", "2", "3", "4"].includes(e.key)) { e.preventDefault(); rateIt(Number(e.key) - 1); }
       else if (e.key === "Escape") { setPop(null); setTrMenu(false); setSpMenu(false); }
     };
     window.addEventListener("keydown", f);
@@ -324,7 +340,24 @@ export function InglesTexto({ id }: { id: number }) {
   );
 
   let card;
-  if (done) {
+  const sessVals = Object.values(sess);
+  if (done && srsOn && sessVals.length) {
+    const cnt = [0, 1, 2, 3].map((r) => sessVals.filter((x) => x === r).length);
+    const hard = Object.entries(sess).filter(([, r]) => r <= 1).map(([k]) => Number(k));
+    card = (
+      <div className="panel stack en-done" style={{ textAlign: "center", alignItems: "center", padding: 32, gap: 12 }}>
+        <span className="en-dok"><Ico d={CHECK} s={26} /></span>
+        <h1>Texto concluído</h1>
+        <p className="mu">Você disse como foi {sessVals.length === 1 ? "1 frase" : sessVals.length + " frases"} de “{text.title}”.</p>
+        <div className="en-sum">{cnt.map((c, r) => <div key={r} className={"r" + r}><b>{c}</b><span>{RATE_LABELS[r]}</span></div>)}</div>
+        <p className="mu en-sumn">{cnt[0] ? `${cnt[0] === 1 ? "1 frase volta" : cnt[0] + " frases voltam"} daqui a 10 minutos; as outras, nos próximos dias.` : "As frases voltam nos próximos dias, as difíceis primeiro."}</p>
+        <div className="row" style={{ justifyContent: "center", gap: 8, flexWrap: "wrap" }}>
+          {hard.length > 0 && <button className="btn2" onClick={() => go(`/ingles/revisar/${id}/${hard.join(",")}`)}>Revisar as difíceis agora · {hard.length}</button>}
+          <button className="btn" onClick={() => go(home)}>{text.collection_id ? "Voltar para a coleção" : "Voltar para Inglês"}</button>
+        </div>
+      </div>
+    );
+  } else if (done) {
     card = (
       <div className="panel stack" style={{ textAlign: "center", alignItems: "center", padding: 32, gap: 12 }}>
         <span className="mono">FIM DO TEXTO</span>
@@ -375,7 +408,7 @@ export function InglesTexto({ id }: { id: number }) {
         {controls}
         <div className="en-trw">
           {!shown ? (
-            <button className="btn2 block" onClick={showTr}>Mostrar tradução</button>
+            srsOn ? null : <button className="btn2 block" onClick={showTr}>Mostrar tradução</button>
           ) : trBusy ? (
             <p className="en-ld mu"><span className="spin" style={{ display: "inline-flex" }}><Ico d={SPIN} s={16} /></span>{s.pt ? "Traduzindo de novo..." : `Traduzindo este trecho (frases ${Math.floor(s.idx / 20) * 20 + 1} a ${Math.min(n, Math.floor(s.idx / 20) * 20 + 20)})...`}</p>
           ) : trFail ? (
@@ -403,6 +436,7 @@ export function InglesTexto({ id }: { id: number }) {
               </div>
             </div>
           ) : null}
+          {srsOn && shown && cardOf(s.id).last >= 0 && <p className="en-was"><Ico d={CHECK} s={13} />Você marcou <b>{RATE_LABELS[cardOf(s.id).last]}</b> · {cardOf(s.id).back === "agora" ? "já está na revisão de hoje" : "volta em " + cardOf(s.id).back}</p>}
         </div>
       </div>
     );
@@ -457,13 +491,29 @@ export function InglesTexto({ id }: { id: number }) {
         <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}><span /><span className="mono">FRASE {i + 1} DE {n}</span></div>
         <div className="progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: pct + "%" }} /></div>
         {card}
-        {!done && !(tab === "ouvir" && res) && (
+        {!done && tab === "ler" && srsOn && (!shown ? (
+          <div className="en-nav">
+            <button className="btn2" aria-label="Frase anterior" disabled={i === 0} onClick={() => moveTo(i - 1)}><Ico d={IC.chL} s={18} /><span className="lb">Anterior</span></button>
+            <button className="btn en-showtr" onClick={showTr}>Mostrar tradução</button>
+          </div>
+        ) : (
+          <>
+            <div className="rate">
+              {[0, 1, 2, 3].map((r) => <button key={r} className={"r" + r} onClick={() => rateIt(r)}>{RATE_LABELS[r]}<small>{cardOf(s.id).intervals[String(r)]}</small></button>)}
+            </div>
+            <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}>
+              <button className="lk en-prv" disabled={i === 0} onClick={() => moveTo(i - 1)}><Ico d={IC.chL} s={14} />Anterior</button>
+              <span className="mu en-q">Como foi entender esta frase?</span>
+            </div>
+          </>
+        ))}
+        {!done && !(tab === "ouvir" && res) && !(tab === "ler" && srsOn) && (
           <div className="en-nav">
             <button className="btn2" aria-label="Frase anterior" disabled={i === 0} onClick={() => moveTo(i - 1)}><Ico d={IC.chL} s={18} /><span className="lb">Anterior</span></button>
             <button className="btn" aria-label={i >= n - 1 ? "Concluir o texto" : "Próxima frase"} onClick={next}><span className="lb">{i >= n - 1 ? "Concluir" : "Próxima"}</span><Ico d={IC.chR} s={18} /></button>
           </div>
         )}
-        {!done && <p className="mu en-hint">{tab === "ler" ? "Toque numa palavra para ver o significado. Atalhos: ← → mudam a frase, espaço ouve, T mostra a tradução." : "Atalhos: espaço ouve de novo, Enter confere. Pontuação e maiúsculas não contam."}</p>}
+        {!done && <p className="mu en-hint">{tab === "ler" ? "Toque numa palavra para ver o significado. Atalhos: ← → mudam a frase, espaço ouve, T mostra a tradução" + (srsOn ? ", 1 2 3 4 dizem como foi." : ".") : "Atalhos: espaço ouve de novo, Enter confere. Pontuação e maiúsculas não contam."}</p>}
       </div>
       {del && (
         <Confirm title="Tirar este texto do Inglês?" cta="Tirar do Inglês" note="Não dá para desfazer."
@@ -477,7 +527,7 @@ export function InglesTexto({ id }: { id: number }) {
 }
 
 /** Linha do tempo do áudio da frase (igual à da revisão de cartões). */
-function Timeline({ p }: { p: Player }) {
+export function Timeline({ p }: { p: Player }) {
   const fin = Number.isFinite(p.d) && p.d > 0;
   const w = fin ? Math.min(100, (p.t / p.d) * 100) : 0;
   const seek = (e: React.MouseEvent<HTMLSpanElement>) => { const r = e.currentTarget.getBoundingClientRect(); p.seek((e.clientX - r.left) / r.width); };

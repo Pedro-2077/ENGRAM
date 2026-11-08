@@ -6,19 +6,19 @@ A tradução de cada frase é feita uma vez (pela IA, em blocos de 20) ou vem do
 import io
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, UniqueConstraint, func, select
+from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from . import ai, rich, schemas
+from . import ai, rich, schemas, srs
 from . import media as media_mod
 from .config import request_settings as settings
-from .db import get_db
+from .db import Base, get_db
 from .models import EnAudio, EnCollection, EnDict, EnSentence, EnText, Flashcard, Materia, Source, User
 from .routes import _card_out, ai_http
 from .security import current_user
@@ -412,6 +412,54 @@ def _own_sentence(db: Session, user: User, sid: int) -> tuple[EnSentence, EnText
     return s, t
 
 
+class EnSentCard(Base):
+    """Cada frase do Inglês funciona como um cartão de revisão (Errei / Difícil / Bom / Fácil), com a mesma regra dos cartões."""
+    __tablename__ = "en_sent_cards"
+    __table_args__ = (UniqueConstraint("user_id", "sentence_id", name="uq_en_sent_card"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    sentence_id: Mapped[int] = mapped_column(ForeignKey("en_sentences.id", ondelete="CASCADE"), index=True)
+    text_id: Mapped[int] = mapped_column(ForeignKey("en_texts.id", ondelete="CASCADE"), index=True)
+    ease: Mapped[float] = mapped_column(Float, default=2.5)
+    interval_days: Mapped[int] = mapped_column(Integer, default=0)
+    reps: Mapped[int] = mapped_column(Integer, default=0)
+    lapses: Mapped[int] = mapped_column(Integer, default=0)
+    last_rating: Mapped[int] = mapped_column(Integer, default=-1)
+    due: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    last_review: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+def _sc_out(c: "EnSentCard | None") -> dict:
+    """Como a frase está na revisão: tempos dos 4 botões e a última nota."""
+    blank = EnSentCard(ease=2.5, interval_days=0, reps=0, lapses=0)
+    iv = srs.preview_intervals(c or blank)
+    out = dict(intervals={str(k): v for k, v in iv.items()}, last=-1, back="")
+    if c and c.last_rating >= 0:
+        out["last"] = c.last_rating
+        out["back"] = _back_lbl(c)
+    return out
+
+
+def _back_lbl(c: "EnSentCard") -> str:
+    due = c.due if c.due.tzinfo else c.due.replace(tzinfo=timezone.utc)
+    d = due - datetime.now(timezone.utc)
+    if d <= timedelta(0):
+        return "agora"
+    if d < timedelta(hours=1):
+        return f"{max(1, round(d.total_seconds() / 60))} min"
+    if d < timedelta(hours=20):
+        return f"{round(d.total_seconds() / 3600)} h"
+    return f"{max(1, round(d.total_seconds() / 86400))} d"
+
+
+def _due_n(db: Session, user_id: int, tid: int | None = None) -> int:
+    q = select(func.count()).select_from(EnSentCard).join(EnSentence, EnSentence.id == EnSentCard.sentence_id).where(
+        EnSentCard.user_id == user_id, EnSentCard.due <= datetime.now(timezone.utc))
+    if tid is not None:
+        q = q.where(EnSentCard.text_id == tid)
+    return db.scalar(q) or 0
+
+
 def _text_out(db: Session, t: EnText) -> dict:
     rows = db.execute(select(EnSentence.en, EnSentence.aud).where(EnSentence.text_id == t.id)).all()
     n = len(rows)
@@ -422,7 +470,8 @@ def _text_out(db: Session, t: EnText) -> dict:
     return dict(id=t.id, title=t.title, kind=t.kind, n=n, pos=min(t.pos, max(0, n - 1)), seen=t.seen,
                 source_id=t.source_id, materia=mat.name if mat else "", created_at=t.created_at, opened=t.opened_at is not None,
                 opened_at=t.opened_at, aud_n=sum(1 for _, a in rows if a), words_n=words or 0, collection_id=t.collection_id, ord=t.ord or 0,
-                lesson=_lesson(db, t))
+                lesson=_lesson(db, t), due_n=_due_n(db, t.user_id, t.id),
+                rated_n=db.scalar(select(func.count()).select_from(EnSentCard).where(EnSentCard.user_id == t.user_id, EnSentCard.text_id == t.id)) or 0)
 
 
 def _lesson(db: Session, t: EnText) -> dict | None:
@@ -738,6 +787,56 @@ def audio_delete(aid: int, db: Session = Depends(get_db), user: User = Depends(c
     media_mod.drop_unused(db, {mid})
 
 
+class RateIn(BaseModel):
+    rating: int = Field(ge=0, le=3)
+
+
+@router.get("/texts/{tid}/cards")
+def text_cards(tid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Estado de revisão de cada frase do texto: {id da frase: {intervals, last, back}}."""
+    t = _own_text(db, user, tid)
+    have = {c.sentence_id: c for c in db.scalars(select(EnSentCard).where(EnSentCard.user_id == user.id, EnSentCard.text_id == t.id)).all()}
+    return {str(s.id): _sc_out(have.get(s.id)) for s in _rows(db, t)}
+
+
+@router.post("/sentences/{sid}/rate")
+def sentence_rate(sid: int, body: RateIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Errei / Difícil / Bom / Fácil numa frase: mesma regra dos cartões (Errei volta em 10 min)."""
+    s, t = _own_sentence(db, user, sid)
+    c = db.scalar(select(EnSentCard).where(EnSentCard.user_id == user.id, EnSentCard.sentence_id == s.id))
+    if not c:
+        c = EnSentCard(user_id=user.id, sentence_id=s.id, text_id=t.id, ease=2.5, interval_days=0, reps=0, lapses=0)
+        db.add(c)
+    c.text_id = t.id
+    srs.apply_review(c, body.rating)
+    c.last_rating = body.rating
+    db.commit()
+    return dict(sid=s.id, **_sc_out(c))
+
+
+@router.get("/review")
+def review_due(limit: int = 100, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Frases para revisar agora, de todos os textos, as mais atrasadas primeiro."""
+    now = datetime.now(timezone.utc)
+    rows = db.execute(select(EnSentCard, EnSentence, EnText).join(EnSentence, EnSentence.id == EnSentCard.sentence_id)
+                      .join(EnText, EnText.id == EnSentence.text_id)
+                      .where(EnSentCard.user_id == user.id, EnText.user_id == user.id, EnSentCard.due <= now)
+                      .order_by(EnSentCard.due).limit(max(1, min(limit, 300)))).all()
+    later = db.scalar(select(func.min(EnSentCard.due)).where(EnSentCard.user_id == user.id, EnSentCard.due > now))
+    return dict(items=[dict(sentence=_sent_out(s), text_id=t.id, text_title=t.title, card=_sc_out(c)) for c, s, t in rows],
+                next=later)
+
+
+@router.get("/review/count")
+def review_count(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    now = datetime.now(timezone.utc)
+    rows = db.execute(select(EnText.id, EnText.title, func.count()).select_from(EnSentCard)
+                      .join(EnSentence, EnSentence.id == EnSentCard.sentence_id).join(EnText, EnText.id == EnSentence.text_id)
+                      .where(EnSentCard.user_id == user.id, EnText.user_id == user.id, EnSentCard.due <= now)
+                      .group_by(EnText.id, EnText.title)).all()
+    return dict(due=sum(n for _, _, n in rows), texts=[dict(id=i, title=tt, n=n) for i, tt, n in rows])
+
+
 @router.get("/texts")
 def texts(db: Session = Depends(get_db), user: User = Depends(current_user)):
     rows = db.scalars(select(EnText).where(EnText.user_id == user.id).order_by(EnText.opened_at.desc().nullslast(), EnText.id.desc())).all()
@@ -866,6 +965,7 @@ def text_patch(tid: int, body: TextPatch, db: Session = Depends(get_db), user: U
 def text_delete(tid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     t = _own_text(db, user, tid)
     auds = {a for (a,) in db.execute(select(EnSentence.aud).where(EnSentence.text_id == t.id, EnSentence.aud != ""))} | _snap_auds(t)
+    db.query(EnSentCard).filter(EnSentCard.text_id == t.id).delete()
     db.query(EnSentence).filter(EnSentence.text_id == t.id).delete()
     for a in db.scalars(select(EnAudio).where(EnAudio.text_id == t.id)).all():
         a.text_id = None  # o áudio da lição continua, só sem texto ligado
