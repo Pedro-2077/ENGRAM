@@ -85,6 +85,11 @@ def preview_base(c, u: "SrsUndo | None"):
 
 def run_fixes(db: Session) -> None:
     """Correções de dados que rodam uma vez só (marcadas em app_settings)."""
+    _fix_reset(db)
+    _fix_all_due(db)
+
+
+def _fix_reset(db: Session) -> None:
     key = "fix.en_sent_reset_1"
     if db.get(AppSetting, key) is not None:
         return
@@ -94,4 +99,25 @@ def run_fixes(db: Session) -> None:
     db.execute(update(EnSentCard).values(ease=2.5, interval_days=0, reps=0, lapses=0, due=datetime.now(timezone.utc)))
     db.execute(delete(SrsUndo).where(SrsUndo.kind == "s"))
     db.add(AppSetting(name=key, value=datetime.now(timezone.utc).isoformat()))
+    db.commit()
+
+
+def _fix_all_due(db: Session) -> None:
+    """Uma vez: TODAS as frases de todos os textos entram na revisão de hoje (pedido do Pedro, 08/11/2026).
+
+    Frases que já tinham revisão voltam para o começo; as que nunca foram marcadas ganham revisão vencendo agora.
+    """
+    key = "fix.en_sent_all_due_1"
+    if db.get(AppSetting, key) is not None:
+        return
+    from .english import EnSentCard
+    from .models import EnSentence, EnText
+    now = datetime.now(timezone.utc)
+    db.execute(update(EnSentCard).values(ease=2.5, interval_days=0, reps=0, lapses=0, due=now))
+    db.execute(delete(SrsUndo).where(SrsUndo.kind == "s"))
+    have = {sid for (sid,) in db.execute(select(EnSentCard.sentence_id))}
+    for sid, tid, uid in db.execute(select(EnSentence.id, EnSentence.text_id, EnText.user_id).join(EnText, EnText.id == EnSentence.text_id)):
+        if sid not in have:
+            db.add(EnSentCard(user_id=uid, sentence_id=sid, text_id=tid, ease=2.5, interval_days=0, reps=0, lapses=0, last_rating=-1, due=now))
+    db.add(AppSetting(name=key, value=now.isoformat()))
     db.commit()

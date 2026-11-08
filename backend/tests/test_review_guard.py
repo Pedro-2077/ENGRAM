@@ -48,4 +48,19 @@ def test_frase_clicada_de_novo_nao_soma_e_reset(client, auth):
         db.query(AppSetting).filter(AppSetting.name == "fix.en_sent_reset_1").delete()
         db.commit()
         review_guard.run_fixes(db)
-    assert client.get("/api/en/review/count", headers=auth).json()["due"] == 1
+    assert client.get("/api/en/review/count", headers=auth).json()["due"] == 2  # banco de teste novo: as duas correções rodam
+
+
+def test_todas_as_frases_entram_na_revisao(client, auth):
+    client.post("/api/en/texts", json={"title": "A", "text": "One small step. Two big dogs."}, headers=auth)
+    client.post("/api/en/texts", json={"title": "B", "text": "Three red cars."}, headers=auth)
+    assert client.get("/api/en/review/count", headers=auth).json()["due"] == 0
+    from app.db import SessionLocal
+    from app.models import AppSetting
+    from app import review_guard
+    with SessionLocal() as db:
+        db.query(AppSetting).filter(AppSetting.name == "fix.en_sent_all_due_1").delete()
+        db.commit()
+        review_guard.run_fixes(db)
+        review_guard.run_fixes(db)  # só roda uma vez
+    assert client.get("/api/en/review/count", headers=auth).json()["due"] == 3
