@@ -12,6 +12,7 @@ const CHECK = "M5 12.5l4.5 4.5L19 7.5";
 const PEOPLE = "M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1 M9.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M21 19v-1a4 4 0 0 0-3-3.9 M15.5 3.1a3.5 3.5 0 0 1 0 6.8";
 const CAL = "M4 6h16v14H4z M4 10h16 M8 3v4 M16 3v4";
 const FLAME = "M12 3c1 3 4 4.5 4 8.5a4 4 0 0 1-8 0c0-2 1-3 1.5-4 .5 1.5 1.5 2 2 2C11 7 11.5 5 12 3z M9 17.5a3 3 0 0 0 6 0";
+const ERRS = "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h11";
 const TCOLORS = ["#7c6cf0", "#2f9e8f", "#d9822b", "#3b82c4", "#d0577a", "#8a9a2b"]; // mesmas cores das capas das Turmas
 
 /* teia do fundo (o mesmo desenho da capa das Turmas, espalhado pelo card) */
@@ -205,6 +206,11 @@ export function Today() {
   ];
   const revLbl = [remMat ? plural(remMat, "cartão", "cartões") : "", d.en.sentences_due ? plural(d.en.sentences_due, "frase", "frases") : "", d.en.words_due ? plural(d.en.words_due, "palavra", "palavras") : ""].filter(Boolean).join(" · ");
   const nx = d.tasks[0];
+  // caderno de erros: só aparece quando tem erro; com uma matéria só, abre direto os erros dela
+  const errN = (d.errors || []).reduce((a, e) => a + e.n, 0);
+  const errOne = (d.errors || []).length === 1 ? d.errors[0] : null;
+  const errWhere = errOne ? errOne.name : (d.errors || []).length > 1 ? plural(d.errors.length, "matéria", "matérias") : "";
+  const errGo = () => go(errOne && errOne.materia_id ? "/materia/" + errOne.materia_id + "/erros" : "/caderno");
   const nxi = nx ? dueInfo(nx) : null;
   let dl = 0;
   const delay = () => ({ animationDelay: (dl++ * 60 + 220) + "ms" });
@@ -250,14 +256,16 @@ export function Today() {
       </div>
 
       <div className="hj-groups">
-        {d.materias.length > 0 && (
+        {(d.materias.length > 0 || errN > 0) && (
           <div className="hj-g">
-            <div className="hj-gh"><span className="mono">MATÉRIAS</span><span className="hj-gc">{remMat ? plural(remMat, "cartão", "cartões") : "em dia"}</span></div>
+            <div className="hj-gh"><span className="mono">MATÉRIAS</span><span className="hj-gc">{remMat ? plural(remMat, "cartão", "cartões") : "em dia"}{errN > 0 && " · " + plural(errN, "erro", "erros")}</span></div>
             <div className="ex-ol" role="list">
               {d.materias.map((m) => (
                 <Row key={m.id} style={delay()} bg={COLORS[m.color % COLORS.length]} icon={BOOK} title={m.name} meta={m.due ? plural(m.due, "cartão", "cartões") : "nada para hoje"}
                   open={() => go("/materia/" + m.id)} btn={m.due ? ["Revisar", () => go("/estudar/m/" + m.id)] : null} />
               ))}
+              {errN > 0 && <Row style={delay()} bg="#5b5f7a" icon={ERRS} title="Caderno de erros" meta={errN + " para refazer" + (errWhere ? " · " + errWhere : "")}
+                open={errGo} btn={["Refazer", errGo]} />}
             </div>
           </div>
         )}

@@ -26,6 +26,6 @@ export const NEW_CARD: SCard = { intervals: { "0": "10 min", "1": "1 d", "2": "1
 export const cardsApi = {
   ofText: (tid: number) => call<Record<string, SCard>>("/en/texts/" + tid + "/cards"),
   rate: (sid: number, rating: number) => call<SCard & { sid: number }>("/en/sentences/" + sid + "/rate", { method: "POST", body: JSON.stringify({ rating }) }),
-  review: () => call<{ items: ReviewItem[]; next: string | null }>("/en/review"),
+  review: (limit = 100) => call<{ items: ReviewItem[]; next: string | null }>("/en/review?limit=" + limit),
   count: () => call<ReviewCount>("/en/review/count"),
 };

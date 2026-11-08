@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { Answer, api, NotebookItem } from "../api";
 import { go } from "../router";
+import { call } from "../en/cardsApi";
 
 const L = ["A", "B", "C", "D"];
 
-export function Notebook() {
+/** Caderno de erros. Com materiaId, mostra só os erros daquela matéria (dentro da matéria, sem o título grande). */
+export function Notebook({ materiaId }: { materiaId?: number } = {}) {
   const [tab, setTab] = useState<"pending" | "done">("pending");
   const [topic, setTopic] = useState("Todos");
   const [items, setItems] = useState<NotebookItem[] | null>(null);
@@ -13,7 +15,7 @@ export function Notebook() {
   const [res, setRes] = useState<Answer | null>(null);
   const [err, setErr] = useState("");
 
-  function load(t = tab) { setItems(null); api.notebook(t).then(setItems).catch((e) => setErr(e.message)); }
+  function load(t = tab) { setItems(null); (materiaId ? call<NotebookItem[]>(`/notebook?status=${t}&materia_id=${materiaId}`) : api.notebook(t)).then(setItems).catch((e) => setErr(e.message)); }
   useEffect(() => { load(tab); setTopic("Todos"); setSel(null); /* eslint-disable-next-line */ }, [tab]);
   useEffect(() => { setPicked(null); setRes(null); }, [sel]);
 
@@ -36,13 +38,14 @@ export function Notebook() {
 
   return (
     <>
-      <div><p className="mono">CADERNO DE ERROS</p><h1 style={{ marginTop: 6 }}>O que você errou</h1><p className="mu" style={{ marginTop: 8 }}>Questões erradas em práticas e provas. Acerte de novo para dominar.</p></div>
+      {materiaId ? <p className="mu" style={{ margin: 0 }}>Questões que você errou nesta matéria. Acerte de novo para dominar.</p>
+        : <div><p className="mono">CADERNO DE ERROS</p><h1 style={{ marginTop: 6 }}>O que você errou</h1><p className="mu" style={{ marginTop: 8 }}>Questões erradas em práticas e provas. Acerte de novo para dominar.</p></div>}
       <div className="tabs" style={{ maxWidth: 420 }}>
         <button className={tab === "pending" ? "on" : ""} onClick={() => setTab("pending")}>Para revisar</button>
         <button className={tab === "done" ? "on" : ""} onClick={() => setTab("done")}>Dominados</button>
       </div>
       {items === null ? <p className="mu">Carregando...</p> : items.length === 0 ? (
-        <div className="panel stack"><p>{tab === "pending" ? "Nada para revisar. Bom trabalho." : "Nenhuma questão dominada ainda."}</p>{tab === "pending" && <div><button className="btn" onClick={() => go("/questoes")}>Praticar questões</button></div>}</div>
+        <div className="panel stack"><p>{tab === "pending" ? "Nada para revisar. Bom trabalho." : "Nenhuma questão dominada ainda."}</p>{tab === "pending" && <div><button className="btn" onClick={() => go(materiaId ? "/materia/" + materiaId + "/questoes" : "/questoes")}>Praticar questões</button></div>}</div>
       ) : (
         <div className="split">
           <div className="l stack">

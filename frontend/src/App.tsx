@@ -119,14 +119,13 @@ export function App() {
   if (!logged) return <><AvatarDefs /><Login onDone={() => setLogged(true)} theme={theme} setTheme={setTheme} ThemePicker={ThemePicker} /></>;
   if (me?.deletion) return <><AvatarDefs /><Excluida purgeAt={me.deletion.purge_at} onLogout={logout} /></>;
 
-  const active = ["materias", "materia", "organizar", "fonte", "pesquisar", "questoes", "escrever", "prova"].includes(route.name) ? "materias" : route.name === "ingles-texto" || route.name === "ingles-editar" || (route.name === "ingles-revisar" && !route.fromHoje) || (route.name === "estudar" && route.deck) ? "ingles" : route.name === "turmas" || route.name === "turma" ? "turmas" : route.name === "estudar" || route.name === "ingles-revisar" ? "hoje" : route.name;
+  const active = route.name === "caderno" ? "hoje" : ["materias", "materia", "organizar", "fonte", "pesquisar", "questoes", "escrever", "prova"].includes(route.name) ? "materias" : route.name === "ingles-texto" || route.name === "ingles-editar" || (route.name === "ingles-revisar" && !route.fromHoje) || (route.name === "estudar" && route.deck) ? "ingles" : route.name === "turmas" || route.name === "turma" ? "turmas" : route.name === "estudar" || route.name === "ingles-revisar" ? "hoje" : route.name;
   const nav = [
     { id: "hoje", label: "Hoje", path: "/" },
     { id: "materias", label: "Matérias", path: "/materias" },
     { id: "ingles", label: "Inglês", path: "/ingles" },
     { id: "turmas", label: "Turmas", path: "/turmas" },
-    { id: "caderno", label: "Erros", path: "/caderno" },
-  ] as const;
+  ] as const; // Erros saiu do menu: fica no Hoje (quando tem erro) e dentro de cada matéria
 
   const wide = route.name === "materia";
   const badgeOf = (id: string) => (id === "hoje" ? badges.hoje : id === "caderno" ? badges.caderno : 0);
@@ -143,13 +142,13 @@ export function App() {
         ))}
         <div style={{ flex: 1 }} />
         <button className={"nav" + (route.name === "config" ? " on" : "")} onClick={() => go("/config")} title="Configurações" aria-label="Configurações"><Ico d={GEAR} /> <span className="lb">Configurações</span></button>
-        <ThemeMenu theme={theme} setTheme={setTheme} />
         <button className="nav" onClick={logout} title="Sair" aria-label="Sair"><Ico d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M16 8l4 4-4 4M20 12H9" /> <span className="lb">Sair</span></button>
       </aside>
       <div style={{ flex: 1, minWidth: 0 }}>
         <header className="topbar">
           <Logo size={26} />
-          <ThemeMenu theme={theme} setTheme={setTheme} top onLogout={logout} />
+          {/* no celular, as Configurações (com o tema) ficam na engrenagem do canto */}
+          <button className={"themeic" + (route.name === "config" ? " on" : "")} style={{ marginLeft: "auto" }} onClick={() => go("/config")} title="Configurações" aria-label="Configurações"><Ico d={GEAR} /></button>
         </header>
         <main className={"main" + (wide ? " wide" : "")}>
           <div className={"page" + (wide ? " wide" : "")}>
@@ -170,7 +169,7 @@ export function App() {
             {route.name === "pesquisar" && <Research />}
             {route.name === "prova" && <Exam />}
             {route.name === "caderno" && <Notebook />}
-            {route.name === "config" && <Settings area={route.area} onLogout={logout} username={me?.username || ""} />}
+            {route.name === "config" && <Settings area={route.area} onLogout={logout} username={me?.username || ""} theme={theme} setTheme={setTheme} />}
           </div>
         </main>
         <LessonBar />

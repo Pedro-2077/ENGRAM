@@ -13,6 +13,7 @@ import { Senha } from "../profile/Senha";
 import { DuasEtapas } from "../profile/DuasEtapas";
 import { Dispositivos } from "../profile/Dispositivos";
 import { useToast } from "../profile/ui";
+import { THEMES, Theme } from "../theme";
 
 const SPARK = "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z M18 16l.8 2.2L21 19l-2.2.8L18 22l-.8-2.2L15 19l2.2-.8z";
 
@@ -34,7 +35,7 @@ function resumo(cfg: AiCfg): { t: string; cls: string; s: string } {
 }
 
 /** Configurações: lista das áreas. Cada cartão abre a sua tela. */
-function Hub() {
+function Hub({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t: Theme) => void; onLogout: () => void }) {
   const [cfg, setCfg] = useState<AiCfg | null>(null);
   const [err, setErr] = useState(false);
   const [info, setInfo] = useState(false);
@@ -97,11 +98,23 @@ function Hub() {
           </button>
         )}
       </div>
+      <section className="panel ap-s" aria-label="Aparência">
+        <div><h2>Aparência</h2><p className="mu">Muda na hora, só neste aparelho. Quem entra pela primeira vez começa no Escuro.</p></div>
+        <div className="ap-g" role="radiogroup" aria-label="Tema">
+          {THEMES.map((t) => (
+            <button key={t.id} type="button" role="radio" aria-checked={theme === t.id} className={"ap-c" + (theme === t.id ? " on" : "")} onClick={() => setTheme(t.id)}>
+              <span className="ap-pv" data-theme={t.id} aria-hidden="true"><span className="ap-sb" /><span className="ap-mn"><i className="ap-h" /><i className="ap-l" /><i className="ap-l s" /><i className="ap-b" /></span></span>
+              <span className="ap-n"><b>{t.label}</b>{t.id === "escuro" && <span className="badge ap-def">padrão</span>}<span className="ap-ck"><Ico d="M5 12.5l4.5 4.5L19 7.5" s={13} /></span></span>
+            </button>
+          ))}
+        </div>
+      </section>
+      <button className="lkb ap-out" onClick={onLogout}>Sair desta conta</button>
     </div>
   );
 }
 
-export function Settings({ area, onLogout, username }: { area?: string; onLogout: () => void; username: string }) {
+export function Settings({ area, onLogout, username, theme, setTheme }: { area?: string; onLogout: () => void; username: string; theme: Theme; setTheme: (t: Theme) => void }) {
   const [toast, flash] = useToast();
   let body;
   if (area === "ia") body = <SettingsIA />;
@@ -112,6 +125,6 @@ export function Settings({ area, onLogout, username }: { area?: string; onLogout
   else if (area === "senha") body = <Senha onDone={flash} />;
   else if (area === "duas") body = <DuasEtapas onDone={flash} />;
   else if (area === "dispositivos") body = <Dispositivos onDone={flash} />;
-  else body = <Hub />;
+  else body = <Hub theme={theme} setTheme={setTheme} onLogout={onLogout} />;
   return <>{body}{toast}</>;
 }

@@ -13,15 +13,18 @@ import { Pesquisa } from "./MateriaPesquisa";
 import { ProvaTool } from "./MateriaProva";
 import { DissertativasTool } from "./MateriaDissertativas";
 import { QuestoesTool } from "./MateriaQuestoes";
+import { Notebook } from "./Notebook";
+import { call } from "../en/cardsApi";
 
 type Id = "tutor" | "fontes" | "estudio";
 type Dock = "closed" | "open" | "pin";
 type Layout = { dock: Record<"fontes" | "estudio", Dock>; order: Id[]; w: Record<Id, number> };
 const DEF: Layout = { dock: { fontes: "closed", estudio: "pin" }, order: ["fontes", "tutor", "estudio"], w: { tutor: 620, fontes: 320, estudio: 380 } };
 const LK = "engram.materia.layout3";
-const TOOLS: MateriaTool[] = ["resumo", "cartoes", "questoes", "diss", "prova", "fonte", "pesquisa"];
-const TIC: Record<string, string> = { resumo: IC.res, cartoes: IC.cards, questoes: IC.q, diss: IC.ed, prova: IC.pv, fonte: IC.fon, pesquisa: IC.web };
-const TTL: Record<string, string> = { resumo: "Resumo", cartoes: "Cartões", questoes: "Questões", diss: "Dissertativas", prova: "Modo prova", fonte: "Fonte", pesquisa: "Pesquisa livre" };
+const ERRS = "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h11";
+const TOOLS: MateriaTool[] = ["resumo", "cartoes", "questoes", "diss", "prova", "fonte", "pesquisa", "erros"];
+const TIC: Record<string, string> = { resumo: IC.res, cartoes: IC.cards, questoes: IC.q, diss: IC.ed, prova: IC.pv, fonte: IC.fon, pesquisa: IC.web, erros: ERRS };
+const TTL: Record<string, string> = { resumo: "Resumo", cartoes: "Cartões", questoes: "Questões", diss: "Dissertativas", prova: "Modo prova", fonte: "Fonte", pesquisa: "Pesquisa livre", erros: "Erros" };
 const THEAD: Record<string, { eyebrow: string; title: string; sub: string }> = {
   questoes: { eyebrow: "QUESTÕES", title: "Treine com múltipla escolha", sub: "Questões feitas só com as fontes marcadas. Cada resposta mostra de onde veio." },
   diss: { eyebrow: "DISSERTATIVAS", title: "Escreva e seja corrigido", sub: "Escreva com as suas palavras e a IA corrige usando só as fontes marcadas." },
@@ -53,6 +56,9 @@ function useMq(q: string) {
 
 export function Materia({ id, tool: toolProp, fonte }: { id: number; tool?: MateriaTool; fonte?: number }) {
   const tool: MateriaTool = toolProp ?? "tutor";
+  // quantos erros desta matéria ainda faltam refazer (o número no bloco Erros do Estúdio)
+  const [errN, setErrN] = useState(0);
+  useEffect(() => { call<unknown[]>(`/notebook?status=pending&materia_id=${id}`).then((x) => setErrN(x.length)).catch(() => setErrN(0)); }, [id, tool]);
   const { m, setM, err, reload } = useMateria(id);
   const mob = useMq("(max-width: 860px)");
   const [L, setL] = useState<Layout>(loadLayout);
@@ -253,7 +259,7 @@ export function Materia({ id, tool: toolProp, fonte }: { id: number; tool?: Mate
   );
 
   const tile = (t: MateriaTool, icon: string, name: string, sub: string, badge?: string) => (
-    <button key={t} className={"mw-tile" + (tool === t ? " on" : "")} aria-current={tool === t ? "page" : undefined} disabled={none && t !== "tutor" && t !== "pesquisa"} onClick={() => openTool(t)}><Ico d={icon} s={22} /><span className="n">{name}{badge && <i className="mw-new">{badge}</i>}</span><small>{sub}</small></button>
+    <button key={t} className={"mw-tile" + (tool === t ? " on" : "")} aria-current={tool === t ? "page" : undefined} disabled={none && t !== "tutor" && t !== "pesquisa" && t !== "erros"} onClick={() => openTool(t)}><Ico d={icon} s={22} /><span className="n">{name}{badge && <i className="mw-new">{badge}</i>}</span><small>{sub}</small></button>
   );
   const now = `Vai usar ${plural(ids.length, "fonte", "fontes")}.`;
   const estudio = (mode: "col" | "drawer" | "tab") => (
@@ -270,6 +276,7 @@ export function Materia({ id, tool: toolProp, fonte }: { id: number; tool?: Mate
           {tile("diss", IC.ed, "Dissertativas", "Pergunta aberta corrigida")}
           {tile("prova", IC.pv, "Modo prova", "Prova com tempo")}
           {tile("pesquisa", IC.web, "Pesquisa livre", "Pergunte à internet, com sites para conferir", "Novo")}
+          {tile("erros", ERRS, "Erros", "Refaça as questões que errou", errN ? String(errN) : undefined)}
         </div>
         <p className="mw-note">Tocar em uma ferramenta só abre a tela dela. Nada é gerado nem gasta IA até você confirmar lá.</p>
         <span className="mono">JÁ GERADO NESTA MATÉRIA</span>
@@ -310,6 +317,7 @@ export function Materia({ id, tool: toolProp, fonte }: { id: number; tool?: Mate
     if (t === "fonte") return fonte && tool === "fonte" ? <FonteReader key={id + "-" + fonte} m={m} sid={fonte} onAsk={() => askFonte(fonte)} onResumo={() => openTool("resumo")} onTirar={(src) => setConfirm({ kind: "tirar", s: src })} onApagar={(src) => setConfirm({ kind: "apagar", s: src })} onMissing={() => go(base)} /> : null;
     if (t === "cartoes") return <CartoesTool key={id + t} m={m} onExit={() => openTool("tutor")} />;
     if (t === "resumo") return <EstudoTool key={id + t} m={m} />;
+    if (t === "erros") return <div className="stack" style={{ gap: 14 }}><Notebook key={id + t} materiaId={id} /></div>;
     const h = THEAD[t];
     return (
       <>

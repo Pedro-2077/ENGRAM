@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-export type MateriaTool = "tutor" | "resumo" | "cartoes" | "questoes" | "diss" | "prova" | "fonte" | "pesquisa";
+export type MateriaTool = "tutor" | "resumo" | "cartoes" | "questoes" | "diss" | "prova" | "fonte" | "pesquisa" | "erros";
 
 export type Route =
   | { name: "hoje" }
@@ -36,6 +36,7 @@ export function parse(hash: string): Route {
     if (t === "diss") return { name: "materia", id, tool: "diss" };
     if (t === "pesquisa") return { name: "materia", id, tool: "pesquisa" };
     if (t === "prova") return { name: "materia", id, tool: "prova" };
+    if (t === "erros") return { name: "materia", id, tool: "erros" };
     if (t === "treino") return { name: "materia", id, tool: p[3] === "d" ? "diss" : p[3] === "p" ? "prova" : "questoes" };
     return { name: "materia", id };
   }

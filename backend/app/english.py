@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, UniqueConstraint, func, select
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from . import ai, profiles, review_guard, rich, schemas, srs
@@ -985,6 +985,7 @@ def text_delete(tid: int, db: Session = Depends(get_db), user: User = Depends(cu
     t = _own_text(db, user, tid)
     auds = {a for (a,) in db.execute(select(EnSentence.aud).where(EnSentence.text_id == t.id, EnSentence.aud != ""))} | _snap_auds(t)
     db.query(EnSentCard).filter(EnSentCard.text_id == t.id).delete()
+    db.query(EnMark).filter(EnMark.text_id == t.id).delete()
     db.query(EnSentence).filter(EnSentence.text_id == t.id).delete()
     for a in db.scalars(select(EnAudio).where(EnAudio.text_id == t.id)).all():
         a.text_id = None  # o áudio da lição continua, só sem texto ligado
@@ -1603,3 +1604,181 @@ def word_create(body: schemas.CardIn, db: Session = Depends(get_db), user: User 
     db.commit()
     db.refresh(c)
     return _card_out(c, "Inglês")
+
+
+# ---------- marcas nas frases: negrito (o que você quer fixar) e expressões ----------
+class EnMark(Base):
+    """Marca numa frase, pelas posições das palavras do inglês (as mesmas do mapeamento).
+
+    kind "b" = negrito (uma palavra); kind "x" = expressão (trecho de a até b, com o sentido).
+    O português acompanha pelo mapeamento: não guardamos posições dele.
+    """
+    __tablename__ = "en_marks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    sentence_id: Mapped[int] = mapped_column(ForeignKey("en_sentences.id", ondelete="CASCADE"), index=True)
+    text_id: Mapped[int] = mapped_column(ForeignKey("en_texts.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(1))
+    a: Mapped[int] = mapped_column(Integer)
+    b: Mapped[int] = mapped_column(Integer)
+    meaning: Mapped[str] = mapped_column(Text, default="")
+
+
+def _ntok(en: str) -> int:
+    return len([w for w in en.split() if w])
+
+
+def _marks_of(db: Session, user_id: int, sents: list[EnSentence]) -> dict:
+    """{sid: {"bold": [posições], "ex": [{a, b, text, meaning}]}}, só com marcas que ainda cabem na frase."""
+    by = {s.id: s for s in sents}
+    out: dict = {}
+    if not by:
+        return out
+    for m in db.scalars(select(EnMark).where(EnMark.user_id == user_id, EnMark.sentence_id.in_(list(by))).order_by(EnMark.a)).all():
+        s = by[m.sentence_id]
+        toks = [w for w in s.en.split() if w]
+        if m.a < 0 or m.b >= len(toks) or m.a > m.b:
+            continue  # a frase foi editada e a marca não cabe mais
+        d = out.setdefault(str(s.id), {"bold": [], "ex": []})
+        if m.kind == "b":
+            d["bold"].append(m.a)
+        else:
+            d["ex"].append({"a": m.a, "b": m.b, "text": _clean_span(toks[m.a:m.b + 1]), "meaning": m.meaning})
+    return out
+
+
+def _clean_span(toks: list[str]) -> str:
+    return re.sub(r"^[^\w']+|[^\w']+$", "", " ".join(toks)).strip()
+
+
+@router.get("/texts/{tid}/marks")
+def text_marks(tid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    t = _own_text(db, user, tid)
+    return _marks_of(db, user.id, _rows(db, t))
+
+
+class SpanIn(BaseModel):
+    a: int = Field(ge=0)
+    b: int = Field(ge=0)
+    meaning: str = Field("", max_length=300)
+
+
+def _span_ok(s: EnSentence, body: SpanIn) -> None:
+    if body.a > body.b or body.b >= _ntok(s.en):
+        raise HTTPException(422, "Esse trecho não existe nesta frase.")
+
+
+@router.post("/sentences/{sid}/bold")
+def sentence_bold(sid: int, body: SpanIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Liga ou desliga o negrito no trecho: se tudo já está em negrito, tira; senão, põe em todas as palavras."""
+    s, t = _own_sentence(db, user, sid)
+    _span_ok(s, body)
+    have = {m.a: m for m in db.scalars(select(EnMark).where(EnMark.sentence_id == s.id, EnMark.user_id == user.id, EnMark.kind == "b")).all()}
+    span = range(body.a, body.b + 1)
+    if all(k in have for k in span):
+        for k in span:
+            db.delete(have[k])
+    else:
+        for k in span:
+            if k not in have:
+                db.add(EnMark(user_id=user.id, sentence_id=s.id, text_id=t.id, kind="b", a=k, b=k))
+    db.commit()
+    return _marks_of(db, user.id, [s]).get(str(s.id), {"bold": [], "ex": []})
+
+
+def _save_expression(db: Session, user: User, s: EnSentence, text: str, meaning: str) -> None:
+    """A expressão vai para Palavras (etiqueta Expressão), com a frase de exemplo. Se já existe, não duplica."""
+    if _find_word(db, user, text) is None:
+        db.add(Flashcard(user_id=user.id, deck="en", origin="expressao", front=text, back=meaning, topic=s.en[:255]))
+
+
+@router.post("/sentences/{sid}/expression")
+def sentence_expression(sid: int, body: SpanIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Marca o trecho como expressão. O sentido vem do que já foi buscado no trecho ou, se não tiver, da IA (com a tradução da frase)."""
+    s, t = _own_sentence(db, user, sid)
+    _span_ok(s, body)
+    if body.a == body.b:
+        raise HTTPException(422, "Uma expressão tem pelo menos duas palavras: toque em outra palavra para pegar o trecho.")
+    toks = [w for w in s.en.split() if w]
+    text = _clean_span(toks[body.a:body.b + 1])
+    meaning = body.meaning.strip()
+    if not meaning:
+        cache = _words(s)
+        key = "ph:" + re.sub(r"\s+", " ", _wkey(text)).strip()[:150]
+        if isinstance(cache.get(key), dict) and cache[key].get("pt"):
+            meaning = cache[key]["pt"]
+        else:
+            try:
+                meaning = _phrase_tr(text, s.en, s.pt or "")
+            except ai.AIError as e:
+                raise ai_http(e)
+            cache[key] = {"pt": meaning, "text": text}
+            s.words_json = json.dumps(cache, ensure_ascii=False)
+    # uma expressão por trecho: tira as que se cruzam com este
+    for m in db.scalars(select(EnMark).where(EnMark.sentence_id == s.id, EnMark.user_id == user.id, EnMark.kind == "x")).all():
+        if not (m.b < body.a or m.a > body.b):
+            db.delete(m)
+    db.add(EnMark(user_id=user.id, sentence_id=s.id, text_id=t.id, kind="x", a=body.a, b=body.b, meaning=meaning[:300]))
+    _save_expression(db, user, s, text, meaning[:300])
+    db.commit()
+    return _marks_of(db, user.id, [s]).get(str(s.id), {"bold": [], "ex": []})
+
+
+@router.delete("/sentences/{sid}/expression")
+def sentence_expression_off(sid: int, a: int, b: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Desmarca a expressão (o cartão dela em Palavras continua: você apaga lá se quiser)."""
+    s, _ = _own_sentence(db, user, sid)
+    db.query(EnMark).filter(EnMark.sentence_id == s.id, EnMark.user_id == user.id, EnMark.kind == "x", EnMark.a == a, EnMark.b == b).delete()
+    db.commit()
+    return _marks_of(db, user.id, [s]).get(str(s.id), {"bold": [], "ex": []})
+
+
+FIND_EX = """Você é professor de inglês para brasileiros. Abaixo estão frases numeradas de um texto em inglês, com a tradução quando existir.
+Encontre EXPRESSÕES: trechos de 2 a 6 palavras seguidas cujo sentido não é a soma das palavras (phrasal verbs como "come up with",
+idioms como "in the end", "once upon a time", colocações fixas). Não inclua palavras soltas nem combinações comuns e literais.
+Responda só JSON: {"items": [{"i": número da frase, "text": "o trecho exatamente como está na frase", "pt": "sentido curto em português"}]}
+No máximo 12 itens.
+Frases:
+%s"""
+
+
+@router.post("/texts/{tid}/find-expressions")
+def find_expressions(tid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """A IA sugere expressões do texto. Nada é marcado: a pessoa confirma cada uma (aí usa /expression com o sentido)."""
+    t = _own_text(db, user, tid)
+    rows = _rows(db, t)
+    if not rows:
+        return []
+    marked = {(m.sentence_id, m.a, m.b) for m in db.scalars(select(EnMark).where(EnMark.text_id == t.id, EnMark.user_id == user.id, EnMark.kind == "x")).all()}
+    if settings.ai_provider == "mock":
+        items = [{"i": 0, "text": " ".join([w for w in rows[0].en.split() if w][:2]), "pt": "(sentido da expressão)"}]
+    else:
+        lst = "\n".join(f"{k}. {r.en}" + (f"  ||  {r.pt}" if r.pt else "") for k, r in enumerate(rows[:120]))
+        try:
+            d = ai._gemini(FIND_EX % lst)
+        except ai.AIError as e:
+            raise ai_http(e)
+        items = d.get("items") if isinstance(d, dict) and isinstance(d.get("items"), list) else []
+    out = []
+    norm = lambda w: re.sub(r"[^\w']+", "", w.lower())  # noqa: E731
+    for it in items[:12]:
+        try:
+            k = int(it.get("i"))
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= k < len(rows)):
+            continue
+        r = rows[k]
+        toks = [w for w in r.en.split() if w]
+        want = [norm(w) for w in str(it.get("text") or "").split() if norm(w)]
+        if len(want) < 2:
+            continue
+        nt = [norm(w) for w in toks]
+        a = next((j for j in range(len(nt) - len(want) + 1) if nt[j:j + len(want)] == want), -1)
+        if a < 0:
+            continue  # a IA inventou um trecho que não está na frase
+        b = a + len(want) - 1
+        if (r.id, a, b) in marked:
+            continue
+        out.append(dict(sid=r.id, idx=r.idx, a=a, b=b, text=_clean_span(toks[a:b + 1]), meaning=ai._s(it.get("pt"))[:300] or ""))
+    return out

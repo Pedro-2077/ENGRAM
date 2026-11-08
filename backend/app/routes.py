@@ -366,13 +366,14 @@ def exam_submit(body: schemas.ExamIn, db: Session = Depends(get_db), user: User 
 
 
 @router.get("/notebook", response_model=list[schemas.NotebookItem])
-def notebook(status: str = "pending", db: Session = Depends(get_db), user: User = Depends(current_user)):
+def notebook(status: str = "pending", materia_id: int | None = None, db: Session = Depends(get_db), user: User = Depends(current_user)):
     cond = Question.mastered.is_(True) if status == "done" else Question.in_notebook.is_(True)
-    rows = db.execute(
-        select(Question, Source.title, Materia.name)
-        .outerjoin(Source, Source.id == Question.source_id).outerjoin(Materia, Materia.id == Question.materia_id)
-        .where(Question.user_id == user.id, cond).order_by(Question.last_wrong_at.desc().nullslast(), Question.id)
-    ).all()
+    q0 = (select(Question, Source.title, Materia.name)
+          .outerjoin(Source, Source.id == Question.source_id).outerjoin(Materia, Materia.id == Question.materia_id)
+          .where(Question.user_id == user.id, cond))
+    if materia_id is not None:  # só os erros de uma matéria (a questão é da matéria ou de uma fonte dela)
+        q0 = q0.where((Question.materia_id == materia_id) | (Source.materia_id == materia_id))
+    rows = db.execute(q0.order_by(Question.last_wrong_at.desc().nullslast(), Question.id)).all()
     out = []
     for q, stitle, mname in rows:
         title = stitle or mname or ""

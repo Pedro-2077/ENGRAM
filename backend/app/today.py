@@ -92,7 +92,18 @@ def today_view(db: Session = Depends(get_db), user: User = Depends(current_user)
     monday = d0 - timedelta(days=d0.weekday())
     days = {d for (d,) in db.query(StudyDay.day).filter(StudyDay.user_id == user.id, StudyDay.day >= monday)}
 
+    # caderno de erros: questões erradas que ainda não foram dominadas, por matéria
+    errs: dict[int, int] = {}
+    for qm, sm in db.execute(select(models.Question.materia_id, models.Source.materia_id)
+                             .outerjoin(models.Source, models.Source.id == models.Question.source_id)
+                             .where(models.Question.user_id == user.id, models.Question.in_notebook.is_(True))).all():
+        k = qm or sm or 0
+        errs[k] = errs.get(k, 0) + 1
+    names = {m.id: m.name for m in mats}
+    errors = [dict(materia_id=k or None, name=names.get(k, ""), n=v) for k, v in sorted(errs.items(), key=lambda x: -x[1])]
+
     return dict(
+        errors=errors,
         materias=materias, mat_due=mat_due, loose_due=loose,
         en=dict(texts=texts, words=words_all, words_due=words_due, sentences_due=sent_due),
         done_mat=done_mat, done_en=done_en,

@@ -5,10 +5,10 @@ import { Confirm, Dots, Ico, IC } from "../components";
 import { go } from "../router";
 import { SpeakEn, stopSpeak } from "../en/speak";
 import { Player, usePlayer } from "../en/player";
-import { TERM_COLORS } from "../en/MapSentence";
 import { autoAlign } from "../en/align";
 import { mmss } from "../cards/CardMedia";
 import { cardsApi, NEW_CARD, RATE_LABELS, SCard } from "../en/cardsApi";
+import { ExSug, marksApi, NO_MARKS, SMarks, TrPref } from "../en/marksApi";
 
 const SPK = "M4 10v4h4l5 4V6L8 10z M16.5 9a4 4 0 0 1 0 6 M19 6.5a7.5 7.5 0 0 1 0 11";
 const BOOKM = "M6 3h12v18l-6-4-6 4z";
@@ -19,6 +19,17 @@ const SPARK = "M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z M
 const RATES: [number, string][] = [[1, "1x"], [0.75, "0,75x"], [0.5, "0,5x"]];
 const RKEY = "engram.en.rate";
 
+/** Revisão no leitor: só as frases que venceram (de um ou vários textos), na mesma tela de leitura. */
+export type RevCtx = { ids: number[]; pos: number; total: number; title: string; tr: TrPref; setTr: (t: TrPref) => void; onRated: (sid: number, r: number) => void; onEnd: () => void; onBack: () => void };
+type Rng = { a: number; b: number; busy?: boolean; err?: string };
+type FindSt = { st: "ask" | "load" | "list" | "err"; sugs: ExSug[]; res: Record<string, "y" | "n" | "busy">; err?: string };
+const BOLD = "M7 5h6a3.5 3.5 0 0 1 0 7H7z M7 12h7a3.5 3.5 0 0 1 0 7H7z";
+const LINK = "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1";
+const EYE = "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z";
+const EYEOFF = "M3 3l18 18 M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2 M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6";
+const FOLD = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
+/** caixinha cinza em volta de um trecho seguido: começo (s) e fim (e) de cada pedaço */
+const runCls = (set: Set<number>, k: number) => (set.has(k) ? " hl" + (set.has(k - 1) ? "" : " s") + (set.has(k + 1) ? "" : " e") : "");
 type WordPop = { sid: number; word: string; idx: number; data: EnWord | null; err: string; saving: boolean; saved: boolean; wait?: boolean; xBusy?: boolean; xErr?: boolean };
 const WB = 5; // frases por trecho preparado de uma vez (igual ao servidor)
 type Diff = { t: string; k: "ok" | "bad" | "fix" | "miss" }[];
@@ -53,7 +64,7 @@ export function compare(typed: string, target: string): { diff: Diff; ok: number
 }
 
 /** Um texto do Inglês: Ler (frase por frase, voz, tradução, tocar na palavra) e Ouvir e escrever. */
-export function InglesTexto({ id }: { id: number }) {
+export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
   const [text, setText] = useState<EnText | null>(null);
   const [sents, setSents] = useState<EnSentence[] | null>(null);
   const [err, setErr] = useState("");
@@ -78,6 +89,11 @@ export function InglesTexto({ id }: { id: number }) {
   const [sess, setSess] = useState<Record<number, number>>({});
   const [del, setDel] = useState(false);
   const [toast, setToast] = useState("");
+  // marcas: negrito (roxo, sempre aparece) e expressões (verde-água, só com a tradução aberta)
+  const [marks, setMarks] = useState<Record<string, SMarks>>({});
+  const [rng, setRng] = useState<Rng | null>(null);
+  const [find, setFind] = useState<FindSt | null>(null);
+  const [trSel, setTrSel] = useState(false);
   // palavras do trecho: 1 chamada a cada 10 frases, só quando a pessoa toca numa palavra ou pede a tradução
   const [prepUi, setPrepUi] = useState<{ b: number; st: "load" | "err" } | null>(null);
   const prepRef = useRef<Map<number, Promise<EnSentence[] | null>>>(new Map());
@@ -88,15 +104,18 @@ export function InglesTexto({ id }: { id: number }) {
 
   const load = useCallback(() => {
     setErr("");
-    api.enText(id).then((r) => { setText(r.text); setSents(r.sentences); setI(r.text.pos); }).catch((e) => setErr(e.message || "Não deu para abrir o texto."));
+    api.enText(id).then((r) => { setText(r.text); setSents(r.sentences); setI(rv ? 0 : r.text.pos); }).catch((e) => setErr(e.message || "Não deu para abrir o texto."));
+    marksApi.ofText(id).then(setMarks).catch(() => {});
     cardsApi.ofText(id).then((c) => { setCards(c); setSrsOn(true); }).catch(() => setSrsOn(false));
   }, [id]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => () => { stopSpeak(); window.clearTimeout(tRef.current); window.clearTimeout(saveRef.current); }, []);
   useEffect(() => { try { localStorage.setItem(RKEY, String(rate)); } catch { /* */ } }, [rate]);
 
-  const s = sents?.[i];
-  const n = sents?.length || 0;
+  // na revisão, só as frases que venceram, na ordem da fila
+  const list = useMemo(() => (sents ? (rv ? rv.ids.map((x) => sents.find((y) => y.id === x)).filter((x): x is EnSentence => !!x) : sents) : null), [sents, rv?.ids.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  const s = list?.[i];
+  const n = list?.length || 0;
   // sem marcas salvas, o app marca sozinho pelas pausas do áudio (fica só na memória) para tocar na palavra levar o áudio até ela
   const [autoT, setAutoT] = useState<Record<string, (number | null)[]>>({});
   const autoKey = s && s.aud ? s.aud + "|" + s.en : "";
@@ -115,11 +134,15 @@ export function InglesTexto({ id }: { id: number }) {
     if (!sents) return;
     const j = Math.max(0, Math.min(n - 1, k));
     pl.stop(); setSpMenu(false); setActTerm(-1);
-    setI(j); setShown(false); setTrFail(null); setTrMenu(false); setEdit(null); setPop(null); setTyped(""); setRes(null); setDone(false);
+    setI(j); setShown(false); setTrFail(null); setTrMenu(false); setEdit(null); setPop(null); setRng(null); setTyped(""); setRes(null); setDone(false);
+    if (rv) return; // na revisão não mexe em onde a pessoa parou de ler
     window.clearTimeout(saveRef.current);
     saveRef.current = window.setTimeout(() => { api.enPatch(id, { pos: j }).then((t) => setText(t)).catch(() => {}); }, 400);
   };
-  const next = () => { if (i >= n - 1) { setDone(true); pl.stop(); api.enPatch(id, { pos: n - 1 }).then(setText).catch(() => {}); } else moveTo(i + 1); };
+  const next = () => {
+    if (i >= n - 1) { pl.stop(); if (rv) { rv.onEnd(); return; } setDone(true); api.enPatch(id, { pos: n - 1 }).then(setText).catch(() => {}); }
+    else moveTo(i + 1);
+  };
 
   const speak = (_t?: string) => pl.toggle();
 
@@ -128,6 +151,7 @@ export function InglesTexto({ id }: { id: number }) {
     if (!s) return;
     const sid = s.id;
     setSess((m) => ({ ...m, [sid]: r }));
+    rv?.onRated(sid, r);
     cardsApi.rate(sid, r).then((c) => setCards((m) => ({ ...m, [String(sid)]: c }))).catch((e) => say("Não deu para salvar como foi: " + (e as Error).message));
     next();
   };
@@ -178,6 +202,8 @@ export function InglesTexto({ id }: { id: number }) {
       setSents((ss) => ss && ss.map((x) => upd.find((u) => u.id === x.id) || x));
     } catch (e) { setTrFail(toFail(e)); } finally { setTrBusy(false); }
   };
+  // revisão com a tradução aberta: ela já aparece junto com a frase
+  useEffect(() => { if (rv && rv.tr === "open" && s && tab === "ler" && !shown) showTr(); }, [s?.id, rv?.tr]); // eslint-disable-line react-hooks/exhaustive-deps
   const retranslate = async () => {
     if (!s) return;
     setTrMenu(false); setTrBusy(true); setTrFail(null);
@@ -243,7 +269,7 @@ export function InglesTexto({ id }: { id: number }) {
 
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
-      if (!s || done || del) return;
+      if (!s || done || del || find) return;
       const el = e.target as HTMLElement;
       if (el && (["INPUT", "TEXTAREA"].includes(el.tagName) || el.isContentEditable)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -252,22 +278,54 @@ export function InglesTexto({ id }: { id: number }) {
       else if (e.key === " ") { e.preventDefault(); speak(s.en); }
       else if ((e.key === "t" || e.key === "T") && tab === "ler") { e.preventDefault(); if (shown) setShown(false); else showTr(); }
       else if (srsOn && shown && tab === "ler" && ["1", "2", "3", "4"].includes(e.key)) { e.preventDefault(); rateIt(Number(e.key) - 1); }
-      else if (e.key === "Escape") { setPop(null); setTrMenu(false); setSpMenu(false); }
+      else if (e.key === "Escape") { setPop(null); setRng(null); setTrMenu(false); setSpMenu(false); setTrSel(false); }
     };
     window.addEventListener("keydown", f);
     return () => window.removeEventListener("keydown", f);
   });
   useEffect(() => {
-    if (!pop && !trMenu && !spMenu) return;
-    const h = (ev: PointerEvent) => { const t = ev.target as Element; if (!t.closest(".wpop, .ew, .en-menu, .en-trm, .en-spw")) { setPop(null); setTrMenu(false); setSpMenu(false); } };
+    if (!pop && !trMenu && !spMenu && !rng && !trSel) return;
+    const h = (ev: PointerEvent) => { const t = ev.target as Element; if (!t.closest(".wpop, .ew, .pw, .xe, .en-menu, .en-trm, .en-spw, .xr-tw, .cm-toast")) { setPop(null); setRng(null); setTrMenu(false); setSpMenu(false); setTrSel(false); } };
     document.addEventListener("pointerdown", h);
     return () => document.removeEventListener("pointerdown", h);
-  }, [pop, trMenu, spMenu]);
+  }, [pop, trMenu, spMenu, rng, trSel]);
 
   // palavras da frase (as mesmas posições usadas no mapeamento): prefixo, palavra e pontuação
   const tokens = useMemo(() => (s ? s.en.split(/\s+/).filter(Boolean).map((w) => { const m = w.match(/^([^A-Za-zÀ-ÿ0-9']*)(.*?)([^A-Za-zÀ-ÿ0-9']*)$/); return m && m[2] ? { a: m[1], w: m[2], b: m[3] } : { a: "", w, b: "" }; }) : []), [s]);
   const termOf = (i: number) => (s ? s.terms.findIndex((t) => t.e.includes(i)) : -1);
+  const mk = (s && marks[String(s.id)]) || NO_MARKS;
+  const bold = new Set(mk.bold);
+  const trVisible = shown && !!s?.pt;
+  const exAt = (k: number) => (trVisible ? mk.ex.find((e) => k >= e.a && k <= e.b) : undefined);
+  const setMk = (sid: number, m: SMarks) => setMarks((x) => ({ ...x, [String(sid)]: m }));
+  const toggleBold = async (a: number, b: number) => {
+    if (!s) return;
+    const sid = s.id;
+    try { const m = await marksApi.bold(sid, a, b); setMk(sid, m); const on = m.bold.includes(a); say(on ? "Em negrito no inglês e no português" : "Negrito tirado"); }
+    catch (e) { say("Não deu para marcar: " + (e as Error).message); }
+  };
+  const markEx = async () => {
+    if (!s || !rng) return;
+    if (rng.a === rng.b) { say("Uma expressão tem pelo menos duas palavras: toque em outra palavra para pegar o trecho"); return; }
+    const sid = s.id, r0 = rng;
+    setRng({ ...r0, busy: true, err: "" });
+    try { const m = await marksApi.expr(sid, r0.a, r0.b); setMk(sid, m); setRng({ a: r0.a, b: r0.b }); if (!shown) showTr(); say("Expressão salva em Palavras, com esta frase de exemplo"); }
+    catch (e) { setRng({ ...r0, busy: false, err: toFail(e).msg || (e as Error).message }); }
+  };
+  const unmarkEx = async (a: number, b: number) => {
+    if (!s) return;
+    const sid = s.id;
+    try { setMk(sid, await marksApi.exprOff(sid, a, b)); setRng(null); say("Expressão desmarcada"); } catch (e) { say("Não deu para desmarcar: " + (e as Error).message); }
+  };
   const tapWord = (i: number, w: string) => {
+    // tocou numa expressão (com a tradução aberta): pega o trecho todo
+    const ex = tab === "ler" ? exAt(i) : undefined;
+    if (ex) { pl.playWord(ex.a); setPop(null); setActTerm(-1); setRng({ a: ex.a, b: ex.b }); return; }
+    // já tem uma palavra aberta e tocou em outra: pega o trecho entre as duas (para negrito ou expressão)
+    if (tab === "ler" && pop && pop.idx >= 0 && pop.idx !== i && !rng) {
+      setRng({ a: Math.min(pop.idx, i), b: Math.max(pop.idx, i) }); setPop(null); setActTerm(-1); return;
+    }
+    if (rng) { setRng(null); }
     const playing = pl.on;
     pl.playWord(i); // o áudio começa dessa palavra e continua até o fim
     setActTerm(termOf(i));
@@ -294,21 +352,23 @@ export function InglesTexto({ id }: { id: number }) {
       </div>
     );
   }
-  if (!s) return <div className="en-page"><p className="mu">Este texto não tem frases.</p></div>;
+  if (!s) return <div className="en-page"><p className="mu">{rv ? "As frases desta revisão não estão mais neste texto." : "Este texto não tem frases."}</p>{rv && <button className="btn" onClick={rv.onEnd}>Continuar</button>}</div>;
 
   const pct = Math.round(((i + 1) / n) * 100);
   const tag = s.pt_src === "ia" ? <span className="badge" title="Traduzido pela IA">IA</span> : s.pt ? <span className="badge ok" title={s.pt_src === "voce" ? "Tradução editada por você" : "Tradução que veio no texto"}>Do texto</span> : null;
 
   const home = text.collection_id ? `/ingles/colecao/${text.collection_id}` : "/ingles"; // volta para onde a pessoa veio: a coleção do texto ou o Inglês
+  const findItem = { label: "Achar expressões neste texto", sub: "a IA sugere, você confirma · usa o limite da IA", onClick: () => { pl.stop(); setFind({ st: "ask", sugs: [], res: {} }); } };
   const header = (
     <div className="cm-top">
       <div className="row" style={{ gap: 4, flexWrap: "nowrap", minWidth: 0 }}>
-        <button className="more" aria-label={text.collection_id ? "Voltar para a coleção" : "Voltar para Inglês"} onClick={() => go(home)}><Ico d={IC.back} s={20} /></button>
-        <h1 className="en-h1">{text.title}</h1>
+        <button className="more" aria-label={rv ? "Sair da revisão" : text.collection_id ? "Voltar para a coleção" : "Voltar para Inglês"} onClick={() => { pl.stop(); if (rv) rv.onBack(); else go(home); }}><Ico d={IC.back} s={20} /></button>
+        <h1 className="en-h1">{rv ? rv.title : text.title}</h1>
       </div>
-      <Dots label="Mais ações do texto" items={[
+      <Dots label="Mais ações do texto" items={rv ? [findItem] : [
         { label: "Editar texto", sub: "ver e corrigir todas as frases", onClick: () => { pl.stop(); go(`/ingles/texto/${id}/editar/${i}`); } },
         { label: "Voltar ao começo", onClick: () => moveTo(0) },
+        findItem,
         { label: "Tirar do Inglês...", danger: true, onClick: () => setDel(true) },
       ]} />
     </div>
@@ -338,6 +398,23 @@ export function InglesTexto({ id }: { id: number }) {
       {pl.blocked && <p className="nbh">O navegador não tocou o som sozinho. Toque em Ouvir.</p>}
     </>
   );
+
+  // o que está em destaque agora (caixinha cinza): o trecho escolhido, a palavra aberta ou o par do mapeamento
+  const hlEn = new Set<number>(rng ? Array.from({ length: rng.b - rng.a + 1 }, (_, k) => rng.a + k) : actTerm >= 0 && s.terms[actTerm] ? s.terms[actTerm].e : pop && pop.idx >= 0 ? [pop.idx] : []);
+  const hlPt = new Set<number>(s.terms.filter((t) => t.e.some((k) => hlEn.has(k))).flatMap((t) => t.p));
+  const ptBold = new Set<number>(s.terms.filter((t) => t.e.some((k) => bold.has(k))).flatMap((t) => t.p));
+  const ptEx = new Set<number>(trVisible ? s.terms.filter((t) => t.e.some((k) => !!exAt(k))).flatMap((t) => t.p) : []);
+  const tapPt = (j: number) => {
+    const t = s.terms.find((x) => x.p.includes(j));
+    if (!t || !t.e.length) { say("Esta palavra não está ligada a nenhuma do inglês"); return; }
+    const a = Math.min(...t.e), b = Math.max(...t.e);
+    if (a === b && !exAt(a)) { setRng(null); tapWord(a, tokens[a]?.w || ""); return; }
+    const ex = exAt(a);
+    setPop(null); setActTerm(-1); setRng(ex ? { a: ex.a, b: ex.b } : { a, b });
+  };
+  const rngText = rng ? tokens.slice(rng.a, rng.b + 1).map((t) => t.w).join(" ") : "";
+  const rngEx = rng ? mk.ex.find((e) => e.a === rng.a && e.b === rng.b) : undefined;
+  const rngBold = rng ? Array.from({ length: rng.b - rng.a + 1 }, (_, k) => rng.a + k).every((k) => bold.has(k)) : false;
 
   let card;
   const sessVals = Object.values(sess);
@@ -373,10 +450,10 @@ export function InglesTexto({ id }: { id: number }) {
     card = (
       <div className="panel card-face en-card" style={{ position: "relative" }}>
         <button className="more boxed en-edit" aria-label="Editar esta frase" title="Editar esta frase" onClick={() => { pl.stop(); setPop(null); go(`/ingles/texto/${id}/editar/${i}`); }}><Ico d={IC.ed} s={17} /></button>
+        {rv && <span className="en-src"><Ico d={FOLD} s={13} />{text.title} · frase {s.idx + 1}</span>}
         <div className="en-sent" lang="en">
           {tokens.map((t, k) => {
-            const c = termOf(k);
-            const cls = "ew" + (c >= 0 ? " mp m" + (c % TERM_COLORS + 1) : "") + (c >= 0 && c === actTerm ? " act" : "") + (pop && pop.word === t.w && actTerm < 0 ? " on" : "")
+            const cls = "ew" + (bold.has(k) ? " eb" : "") + (exAt(k) ? " ex" : "") + runCls(hlEn, k)
               + (pl.on && pl.word >= 0 ? (k < pl.word ? " said" : k === pl.word ? " cur" : "") : "");
             return <span key={k}>{k > 0 ? " " : ""}{t.a}<span className={cls} role="button" tabIndex={0} onClick={() => tapWord(k, t.w)} onKeyDown={(e) => { if (e.key === "Enter") tapWord(k, t.w); }}>{t.w}</span>{t.b}</span>;
           })}
@@ -403,6 +480,32 @@ export function InglesTexto({ id }: { id: number }) {
                   : <button className="btn2 block wsave" disabled={pop.saving} onClick={saveWord}><Ico d={BOOKM} s={16} />{pop.saving ? "Guardando..." : "Guardar em Palavras"}</button>}
               </>
             )}
+            {pop.idx >= 0 && (
+              <>
+                <p className="mu xw-hint">Toque em outra palavra da frase para pegar o trecho todo.</p>
+                <div className="xw-acts">
+                  <button type="button" className={"btn2 xw-a" + (bold.has(pop.idx) ? " on" : "")} onClick={() => toggleBold(pop.idx, pop.idx)}><Ico d={BOLD} s={15} />{bold.has(pop.idx) ? "Tirar negrito" : "Negrito"}</button>
+                  <button type="button" className="btn2 xw-a" onClick={() => say("Uma expressão tem pelo menos duas palavras: toque em outra palavra para pegar o trecho")}><Ico d={LINK} s={15} />É uma expressão</button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+        {rng && (
+          <div className="wpop xw-rng" role="dialog" aria-label={"Trecho " + rngText}>
+            <div className="wph"><b className="wword" lang="en">{rngEx ? rngEx.text : rngText}</b>{rngEx && <span className="xw-chip">expressão</span>}<span style={{ flex: 1 }} /><button type="button" className="tb" aria-label="Fechar" onClick={() => setRng(null)}><Ico d={IC.x} s={14} /></button></div>
+            {rng.busy ? <p className="en-ld mu"><span className="spin" style={{ display: "inline-flex" }}><Ico d={SPIN} s={16} /></span>Buscando o sentido da expressão...</p>
+              : rng.err ? <div className="en-er" role="alert" style={{ padding: "8px 10px" }}><Ico d={BAD} s={16} /><div>{rng.err}</div><button className="btn2" onClick={markEx}>Tentar de novo</button></div>
+              : rngEx ? <><p className="wm">{rngEx.meaning}</p><p className="mu xw-hint"><Ico d={BOOKM} s={13} />Está nas suas Palavras, com esta frase de exemplo.</p></>
+              : <p className="mu xw-hint">Trecho escolhido. Marque como expressão se ele tiver um sentido próprio, como <i>come up with</i>.</p>}
+            {!rng.busy && (
+              <div className="xw-acts">
+                <button type="button" className={"btn2 xw-a" + (rngBold ? " on" : "")} onClick={() => toggleBold(rng.a, rng.b)}><Ico d={BOLD} s={15} />{rngBold ? "Tirar negrito" : "Negrito"}</button>
+                {rngEx
+                  ? <button type="button" className="btn2 xw-a on" onClick={() => unmarkEx(rngEx.a, rngEx.b)}><Ico d={LINK} s={15} />Desmarcar expressão</button>
+                  : <button type="button" className="btn2 xw-a" onClick={markEx}><Ico d={LINK} s={15} />É uma expressão</button>}
+              </div>
+            )}
           </div>
         )}
         {controls}
@@ -421,7 +524,11 @@ export function InglesTexto({ id }: { id: number }) {
             </div>
           ) : s.pt ? (
             <div className="en-trb">
-              <p className="en-tr">{actTerm >= 0 && s.terms[actTerm] ? s.pt.split(/\s+/).filter(Boolean).map((w, j) => <span key={j}>{j > 0 ? " " : ""}<span className={"pw m" + (actTerm % TERM_COLORS + 1) + (s.terms[actTerm].p.includes(j) ? " act" : "")}>{w}</span></span>) : s.pt}</p>
+              <p className="en-tr">{s.pt.split(/\s+/).filter(Boolean).map((w, j) => {
+                const ptSet = new Set(Array.from(hlPt));
+                return <span key={j}>{j > 0 ? " " : ""}<span className={"pw" + (ptBold.has(j) ? " eb" : "") + (ptEx.has(j) ? " ex" : "") + runCls(ptSet, j)} role="button" tabIndex={0} onClick={() => tapPt(j)} onKeyDown={(e) => { if (e.key === "Enter") tapPt(j); }}>{w}</span></span>;
+              })}</p>
+              {trVisible && mk.ex.length > 0 && <div className="xe-l">{mk.ex.map((e) => <button key={e.a + "-" + e.b} type="button" className={"xe" + (rng && rng.a === e.a && rng.b === e.b ? " on" : "")} onClick={() => { setPop(null); setActTerm(-1); setRng({ a: e.a, b: e.b }); }}><span className="xe-k">EXPRESSÃO</span><b>{e.text}</b><span className="mu">{e.meaning}</span></button>)}</div>}
               <div className="en-trm">
                 {tag}
                 <span style={{ position: "relative", display: "inline-flex" }}>
@@ -484,12 +591,25 @@ export function InglesTexto({ id }: { id: number }) {
     <div className="en-page stack" style={{ gap: 18 }}>
       {header}
       <div className="study-wrap">
-        <div className="tabs" role="tablist" aria-label="Modo">
+        {!rv && <div className="tabs" role="tablist" aria-label="Modo">
           <button role="tab" aria-selected={tab === "ler"} className={tab === "ler" ? "on" : ""} onClick={() => { setTab("ler"); setRes(null); setTyped(""); pl.stop(); }}>Ler</button>
-          <button role="tab" aria-selected={tab === "ouvir"} className={tab === "ouvir" ? "on" : ""} onClick={() => { setTab("ouvir"); setPop(null); setShown(false); pl.stop(); }}>Ouvir e escrever</button>
+          <button role="tab" aria-selected={tab === "ouvir"} className={tab === "ouvir" ? "on" : ""} onClick={() => { setTab("ouvir"); setPop(null); setRng(null); setShown(false); pl.stop(); }}>Ouvir e escrever</button>
+        </div>}
+        <div className="row xr-top" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}>
+          {rv ? <span className="mono">FRASE {rv.pos + i + 1} DE {rv.total}</span> : <span />}
+          {rv ? (
+            <span className="xr-tw">
+              <button type="button" className="xr-tb" aria-haspopup="menu" aria-expanded={trSel} onClick={() => setTrSel(!trSel)}><Ico d={rv.tr === "open" ? EYE : EYEOFF} s={14} />Tradução: <b>{rv.tr === "open" ? "aberta" : "escondida"}</b><Ico d="M6 9l6 6 6-6" s={13} /></button>
+              {trSel && (
+                <div className="menu xr-menu" role="menu" aria-label="Tradução na revisão">
+                  <button role="menuitemradio" aria-checked={rv.tr === "hidden"} className={rv.tr === "hidden" ? "on" : ""} onClick={() => { rv.setTr("hidden"); setTrSel(false); setShown(false); say("Tradução escondida nas próximas revisões"); }}><Ico d={EYEOFF} s={15} /><span><b>Escondida</b><small>Tente entender antes de ver</small></span></button>
+                  <button role="menuitemradio" aria-checked={rv.tr === "open"} className={rv.tr === "open" ? "on" : ""} onClick={() => { rv.setTr("open"); setTrSel(false); say("Tradução aberta nas próximas revisões"); }}><Ico d={EYE} s={15} /><span><b>Aberta</b><small>Já aparece junto com a frase</small></span></button>
+                </div>
+              )}
+            </span>
+          ) : <span className="mono">FRASE {i + 1} DE {n}</span>}
         </div>
-        <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}><span /><span className="mono">FRASE {i + 1} DE {n}</span></div>
-        <div className="progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: pct + "%" }} /></div>
+        {(() => { const v = rv ? Math.round(((rv.pos + i + (shown ? 1 : 0)) / Math.max(1, rv.total)) * 100) : pct; return <div className="progress" role="progressbar" aria-valuenow={v} aria-valuemin={0} aria-valuemax={100}><i style={{ width: v + "%" }} /></div>; })()}
         {card}
         {!done && tab === "ler" && srsOn && (!shown ? (
           <div className="en-nav">
@@ -513,7 +633,7 @@ export function InglesTexto({ id }: { id: number }) {
             <button className="btn" aria-label={i >= n - 1 ? "Concluir o texto" : "Próxima frase"} onClick={next}><span className="lb">{i >= n - 1 ? "Concluir" : "Próxima"}</span><Ico d={IC.chR} s={18} /></button>
           </div>
         )}
-        {!done && <p className="mu en-hint">{tab === "ler" ? "Toque numa palavra para ver o significado. Atalhos: ← → mudam a frase, espaço ouve, T mostra a tradução" + (srsOn ? ", 1 2 3 4 dizem como foi." : ".") : "Atalhos: espaço ouve de novo, Enter confere. Pontuação e maiúsculas não contam."}</p>}
+        {!done && <p className="mu en-hint">{tab === "ler" ? "Toque numa palavra (no inglês ou no português) para ver o significado, deixar em negrito ou marcar como expressão. Atalhos: ← → mudam a frase, espaço ouve, T mostra a tradução" + (srsOn ? ", 1 2 3 4 dizem como foi." : ".") : "Atalhos: espaço ouve de novo, Enter confere. Pontuação e maiúsculas não contam."}</p>}
       </div>
       {del && (
         <Confirm title="Tirar este texto do Inglês?" cta="Tirar do Inglês" note="Não dá para desfazer."
@@ -521,7 +641,57 @@ export function InglesTexto({ id }: { id: number }) {
           onCancel={() => setDel(false)}
           onConfirm={async () => { try { await api.enDelete(id); go(home); } catch (e) { setDel(false); say("Não deu para tirar: " + (e as Error).message); } }} />
       )}
+      {find && <FindDlg f={find} setF={setFind} tid={id} sents={sents} onMarked={(sid, m) => setMk(sid, m)} />}
       {toast && <div className="cm-toast" role="status">{toast}</div>}
+    </div>
+  );
+}
+
+/** "Achar expressões neste texto": a IA sugere, a pessoa confirma ou descarta cada uma. Usa 1 pedido do limite da IA. */
+function FindDlg({ f, setF, tid, sents, onMarked }: { f: FindSt; setF: (f: FindSt | null) => void; tid: number; sents: EnSentence[]; onMarked: (sid: number, m: SMarks) => void }) {
+  const run = () => {
+    setF({ ...f, st: "load" });
+    marksApi.find(tid).then((sugs) => setF({ st: "list", sugs, res: {} })).catch((e) => setF({ ...f, st: "err", err: toFail(e).msg || (e as Error).message }));
+  };
+  const key = (g: ExSug) => g.sid + ":" + g.a + "-" + g.b;
+  const yes = async (g: ExSug) => {
+    setF({ ...f, res: { ...f.res, [key(g)]: "busy" } });
+    try { const m = await marksApi.expr(g.sid, g.a, g.b, g.meaning); onMarked(g.sid, m); setF({ ...f, res: { ...f.res, [key(g)]: "y" } }); }
+    catch { setF({ ...f, res: { ...f.res, [key(g)]: undefined as unknown as "n" } }); }
+  };
+  const close = () => setF(null);
+  return (
+    <div className="overlay" onClick={() => f.st !== "load" && close()}>
+      <div className="dialog cm-dlg panel stack" role="dialog" aria-modal="true" aria-label="Achar expressões" onClick={(e) => e.stopPropagation()}>
+        {f.st === "ask" && <>
+          <h2>Achar expressões neste texto?</h2>
+          <p className="mu" style={{ margin: 0, lineHeight: 1.5 }}>A IA lê as {sents.length} frases e sugere as expressões (como <i>come up with</i>). Nada é marcado sem você confirmar.</p>
+          <p className="xo-warn"><Ico d={BAD} s={14} />Usa 1 pedido do seu limite da IA.</p>
+          <div className="cm-btns"><button className="btn2" onClick={close}>Cancelar</button><button className="btn" onClick={run}><Ico d={SPARK} s={15} />Achar expressões</button></div>
+        </>}
+        {f.st === "load" && <><h2>Procurando expressões...</h2><p className="en-ld mu"><span className="spin" style={{ display: "inline-flex" }}><Ico d={SPIN} s={16} /></span>Lendo as frases do texto</p></>}
+        {f.st === "err" && <>
+          <h2>Não deu para procurar agora</h2>
+          <div className="en-er" role="alert"><Ico d={BAD} s={16} /><div>{f.err}</div></div>
+          <div className="cm-btns"><button className="btn2" onClick={close}>Fechar</button><button className="btn" onClick={run}>Tentar de novo</button></div>
+        </>}
+        {f.st === "list" && <>
+          <h2>{f.sugs.length ? `A IA achou ${f.sugs.length === 1 ? "1 expressão" : f.sugs.length + " expressões"}` : "Nenhuma expressão nova"}</h2>
+          <p className="mu" style={{ margin: 0 }}>{f.sugs.length ? "Confirme as que quer marcar. As confirmadas vão para Palavras com a frase de exemplo." : "A IA não achou expressões que ainda não estejam marcadas neste texto."}</p>
+          {f.sugs.length > 0 && <div className="xo-sug">{f.sugs.map((g) => {
+            const st = f.res[key(g)];
+            return (
+              <div key={key(g)} className={"xo-sg" + (st === "y" ? " yes" : st === "n" ? " no" : "")}>
+                <span className="xo-st"><b>{g.text}</b><small>{g.meaning} · <i>frase {g.idx + 1}</i></small></span>
+                {!st ? <><button className="more" aria-label="Descartar" onClick={() => setF({ ...f, res: { ...f.res, [key(g)]: "n" } })}><Ico d={IC.x} s={15} /></button><button className="btn2 xo-yes" onClick={() => yes(g)}><Ico d={CHECK} s={14} />Marcar</button></>
+                  : st === "busy" ? <span className="spin" style={{ display: "inline-flex" }}><Ico d={SPIN} s={15} /></span>
+                  : <span className="xo-dn">{st === "y" ? "Marcada" : "Descartada"}</span>}
+              </div>
+            );
+          })}</div>}
+          <div className="cm-btns"><button className="btn" onClick={close}>Pronto</button></div>
+        </>}
+      </div>
     </div>
   );
 }

@@ -188,7 +188,7 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
         ); })()}
         audPlay={(() => { const x = audList(c.id, true); return x.l.length ? () => lesson.play(x.q, 0) : null; })()}
         onAddAud={() => setAddAud(c.id)}
-        onAdd={() => setAddTo(c)} onRen={() => setRenC(c)} onDel={() => setDelC(c)}
+        onAdd={() => setAdd(true)} onRen={() => setRenC(c)} onDel={() => setDelC(c)}
         onOrder={async (ids) => {
           setTexts((ts) => ts && ts.map((t) => (ids.includes(t.id) ? { ...t, ord: ids.indexOf(t.id) } : t)));
           try { await api.enColPatch(c.id, { order: ids }); } catch (e) { say("Não deu para salvar a ordem: " + (e as Error).message); load(); }
@@ -215,7 +215,7 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
         {cols && cols.length > 0 ? (
           <>
             <span className="mono ex-sec">COLEÇÕES</span>
-            <div className="ex-g">{cols.map((c) => <ColCard key={c.id} c={c} texts={texts.filter((t) => t.collection_id === c.id).sort((a, b) => a.ord - b.ord)} onRen={() => setRenC(c)} onDel={() => setDelC(c)} onAdd={() => { go("/ingles/colecao/" + c.id); setAddTo(c); }} />)}</div>
+            <div className="ex-g">{cols.map((c) => <ColCard key={c.id} c={c} texts={texts.filter((t) => t.collection_id === c.id).sort((a, b) => a.ord - b.ord)} onRen={() => setRenC(c)} onDel={() => setDelC(c)} onAdd={() => { go("/ingles/colecao/" + c.id); setAdd(true); }} />)}</div>
           </>
         ) : texts.length > 1 && (
           <div className="ex-hint"><Ico d={FOLD} s={18} /><span><b>Junte textos do mesmo curso numa coleção.</b> <span className="mu">Ex.: as lições de um curso ficam juntas e em ordem.</span></span><button className="btn2" onClick={() => setNewCol(true)}>Nova coleção</button></div>
@@ -242,7 +242,7 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
       <>
         <div className="row en-ps" style={{ gap: 8, flexWrap: "nowrap" }}>
           <input className="field" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar nas palavras" aria-label="Buscar nas palavras" style={{ flex: 1, minWidth: 0 }} />
-          {due > 0 ? <button className="btn2" style={{ whiteSpace: "nowrap" }} onClick={() => go("/estudar/en")}>Revisar {due}</button> : <span className="badge ok" style={{ whiteSpace: "nowrap" }}>em dia</span>}
+          {due > 0 ? <button className="btn2" style={{ whiteSpace: "nowrap" }} onClick={() => go("/estudar/en")}>Revisar {due}</button> : <span className="badge okt" style={{ whiteSpace: "nowrap" }}>em dia</span>}
         </div>
         {list.length === 0 ? (
           <div className="stack" style={{ gap: 10, alignItems: "center", textAlign: "center", padding: "20px 8px" }}>
@@ -276,9 +276,9 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
       {!col && head}
       {!col && tabs}
       {body}
-      {add && <AddText cols={cols || []} inCol={col} onClose={() => setAdd(false)} onDone={(msg) => { setAdd(false); say(msg); load(); }} />}
+      {add && <AddText cols={cols || []} inCol={col} fixedCol={col ? (cols || []).find((x) => x.id === col) : undefined} onExisting={col ? () => { const c = (cols || []).find((x) => x.id === col); setAdd(false); if (c) setAddTo(c); } : undefined} onClose={() => setAdd(false)} onDone={(msg) => { setAdd(false); say(col ? msg + " na coleção" : msg); load(); }} />}
       {newCol && texts && <NewCol loose={texts.filter((t) => !t.collection_id)} onClose={() => setNewCol(false)} onDone={(c) => { setNewCol(false); say(`Coleção “${c.name}” criada`); load(); }} />}
-      {addTo && texts && <AddToCol c={addTo} loose={texts.filter((t) => !t.collection_id)} onClose={() => setAddTo(null)} onDone={(n) => { setAddTo(null); say(n === 1 ? "1 texto adicionado" : `${n} textos adicionados`); load(); }} />}
+      {addTo && texts && <AddToCol c={addTo} cols={cols || []} others={texts.filter((t) => t.collection_id !== addTo.id)} onNew={() => { setAddTo(null); setAdd(true); }} onClose={() => setAddTo(null)} onDone={(n) => { setAddTo(null); say(n === 1 ? "1 texto trazido para " + addTo.name : `${n} textos trazidos para ` + addTo.name); load(); }} />}
       {moveT && <MoveDlg t={moveT} cols={cols || []} onClose={() => setMoveT(null)} onPick={(cid, name) => { const t = moveT; setMoveT(null); moveTo(t, cid, name); }} />}
       {renC && <RenameCol c={renC} onClose={() => setRenC(null)} onDone={(c) => { setCols((cs) => cs && cs.map((x) => (x.id === c.id ? c : x))); setRenC(null); say("Coleção renomeada"); }} />}
       {delC && (
@@ -369,7 +369,8 @@ function Rename({ t, onClose, onDone }: { t: EnText; onClose: () => void; onDone
 
 type Mode = "colar" | "pdf" | "fonte";
 
-function AddText({ cols, inCol, onClose, onDone }: { cols: EnCollection[]; inCol?: number; onClose: () => void; onDone: (msg: string) => void }) {
+/** Texto novo. Com fixedCol (o + Texto de dentro da coleção), ele já nasce nela, no fim da lista. */
+function AddText({ cols, inCol, fixedCol, onExisting, onClose, onDone }: { cols: EnCollection[]; inCol?: number; fixedCol?: EnCollection; onExisting?: () => void; onClose: () => void; onDone: (msg: string) => void }) {
   const [colSel, setColSel] = useState<string>(inCol ? String(inCol) : "");
   const [mode, setMode] = useState<Mode>("colar");
   const [step, setStep] = useState<"pick" | "form">("pick");
@@ -436,7 +437,7 @@ function AddText({ cols, inCol, onClose, onDone }: { cols: EnCollection[]; inCol
   return (
     <div className="overlay" onClick={() => !busy && !reading && onClose()}>
       <div className="dialog cm-dlg panel stack" role="dialog" aria-modal="true" aria-labelledby="ena-t" onClick={(e) => e.stopPropagation()}>
-        <h2 id="ena-t">Adicionar texto</h2>
+        <h2 id="ena-t">{fixedCol ? "Novo texto em " + fixedCol.name : "Adicionar texto"}</h2>
         <input ref={fileIn} type="file" accept="application/pdf,.pdf" hidden onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }} />
         {(step === "pick" || mode === "colar") && (
           <div className="stack" style={{ gap: 8 }}>
@@ -515,7 +516,8 @@ function AddText({ cols, inCol, onClose, onDone }: { cols: EnCollection[]; inCol
             </>
           )
         )}
-        {step === "form" && (cols.length > 0 || sugName) && (
+        {fixedCol && <p className="mu ex-into"><Ico d={FOLD} s={13} /><span>Vai entrar no fim da coleção <b>{fixedCol.name}</b>.</span></p>}
+        {!fixedCol && step === "form" && (cols.length > 0 || sugName) && (
           <>
             <label className="cm-lbl"><span>Coleção <span className="cm-opt">(opcional)</span></span>
               <select className="field" value={colSel} onChange={(e) => setColSel(e.target.value)}>
@@ -529,6 +531,7 @@ function AddText({ cols, inCol, onClose, onDone }: { cols: EnCollection[]; inCol
         )}
         {err && <p className="err" role="alert">{err}</p>}
         <div className="cm-btns">
+          {onExisting && <button type="button" className="lk ex-exist" onClick={onExisting} disabled={busy}>ou trazer um texto que já existe</button>}
           {step === "form" && mode !== "colar" ? <button className="btn2" onClick={() => { setStep("pick"); setErr(""); }} disabled={busy}>Voltar</button> : <button className="btn2" onClick={onClose} disabled={busy}>Cancelar</button>}
           {step === "form" && <button className="btn" disabled={!can || busy || reading} onClick={create}>{busy ? "Adicionando..." : mode === "fonte" && pick.length > 1 ? `Adicionar ${pick.length} textos` : mode === "fonte" && pick.length === 1 ? "Adicionar 1 texto" : "Adicionar"}</button>}
         </div>
@@ -624,7 +627,7 @@ function TextCard({ t, menu }: { t: EnText; menu: { label: string; sub?: string;
       <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap", gap: 8 }}>
         <span className="mu" style={{ fontSize: 12 }}>{statusOf(t)}</span>
         <span className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
-          {revOf(t)[0] > 0 ? <span className="badge en-dueb">{revOf(t)[0]} para revisar</span> : fin ? <span className="badge ok">Em dia</span> : nw && <span className="badge">Novo</span>}
+          {revOf(t)[0] > 0 ? <span className="badge en-dueb">{revOf(t)[0]} para revisar</span> : fin ? <span className="badge okt">Em dia</span> : nw && <span className="badge">Novo</span>}
           <span className="ex-go">{ctaOf(t)} ›</span>
         </span>
       </div>
@@ -708,7 +711,7 @@ function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, 
             <div key={t.id} className="ex-li" role="listitem">
               <span className="ex-ln">{i + 1}</span>
               <button type="button" className="ex-lt" onClick={() => openText(t)}>
-                <span className="ex-ltt">{t.title}{revOf(t)[0] > 0 ? <span className="badge en-dueb">{revOf(t)[0]} para revisar</span> : emDia(t) ? <span className="badge ok"><Ico d={CHECK} s={12} />Em dia</span> : nx && nx.id === t.id && <span className="badge ex-nb">Próximo</span>}</span>
+                <span className="ex-ltt">{t.title}{revOf(t)[0] > 0 ? <span className="badge en-dueb">{revOf(t)[0]} para revisar</span> : emDia(t) ? <span className="badge okt"><Ico d={CHECK} s={12} />Em dia</span> : nx && nx.id === t.id && <span className="badge ex-nb">Próximo</span>}</span>
                 <span className="mu ex-meta">{plural(t.n, "frase", "frases")} · {statusOf(t)} · <Ico d={MIC} s={11} /> {t.aud_n}/{t.n}</span>
                 {!isFin(t) && <span className="en-pg"><i style={{ width: pctOf(t) + "%" }} /></span>}
               </button>
@@ -787,7 +790,8 @@ function NewCol({ loose, onClose, onDone }: { loose: EnText[]; onClose: () => vo
   );
 }
 
-function AddToCol({ c, loose, onClose, onDone }: { c: EnCollection; loose: EnText[]; onClose: () => void; onDone: (n: number) => void }) {
+/** Trazer para a coleção textos que já existem (soltos ou de outra coleção). Eles saem de onde estão. */
+function AddToCol({ c, others, cols, onNew, onClose, onDone }: { c: EnCollection; others: EnText[]; cols: EnCollection[]; onNew: () => void; onClose: () => void; onDone: (n: number) => void }) {
   const [pick, setPick] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -796,14 +800,28 @@ function AddToCol({ c, loose, onClose, onDone }: { c: EnCollection; loose: EnTex
     setBusy(true); setErr("");
     try { for (const id of pick) await api.enPatch(id, { collection_id: c.id }); onDone(pick.length); } catch (e) { setErr((e as Error).message); setBusy(false); }
   };
+  const where = (t: EnText) => (t.collection_id ? "Na coleção " + (cols.find((x) => x.id === t.collection_id)?.name || "") : "Fora de coleção");
   return (
     <div className="overlay" onClick={() => !busy && onClose()}>
-      <div className="dialog cm-dlg panel stack" role="dialog" aria-modal="true" aria-label={"Adicionar à " + c.name} onClick={(e) => e.stopPropagation()}>
-        <h2>Adicionar à {c.name}</h2>
-        {loose.length ? <><p className="mu" style={{ margin: 0, fontSize: 13.5 }}>Textos soltos (sem coleção):</p><Pick list={loose} pick={pick} setPick={setPick} /></>
-          : <p className="mu">Todos os seus textos já estão em coleções. Para trazer um de outra coleção, use Mover no ⋯ dele. Para um texto novo, use + Texto na tela do Inglês.</p>}
+      <div className="dialog cm-dlg panel stack" role="dialog" aria-modal="true" aria-label={"Trazer para " + c.name} onClick={(e) => e.stopPropagation()}>
+        <h2>Trazer para {c.name}</h2>
+        {others.length ? <>
+          <p className="mu" style={{ margin: 0, fontSize: 13.5 }}>Escolha os textos que vão para esta coleção. Eles saem de onde estão agora.</p>
+          <div className="ex-pick">
+            {[...others].sort(natural).map((t) => (
+              <label key={t.id} className="ex-pk">
+                <input type="checkbox" checked={pick.includes(t.id)} onChange={(e) => setPick(e.target.checked ? [...pick, t.id] : pick.filter((x) => x !== t.id))} />
+                <span><b>{t.title}</b><span className="mu">{where(t)} · {plural(t.n, "frase", "frases")}</span></span>
+              </label>
+            ))}
+          </div>
+        </> : <p className="mu">Todos os seus textos já estão nesta coleção.</p>}
         {err && <p className="err" role="alert">{err}</p>}
-        <div className="cm-btns"><button className="btn2" onClick={onClose} disabled={busy}>Cancelar</button><button className="btn" disabled={!pick.length || busy} onClick={go_}>{busy ? "Adicionando..." : pick.length ? `Adicionar ${pick.length}` : "Adicionar"}</button></div>
+        <div className="cm-btns">
+          <button type="button" className="lk ex-exist" onClick={onNew} disabled={busy}>Criar um texto novo</button>
+          <button className="btn2" onClick={onClose} disabled={busy}>Cancelar</button>
+          <button className="btn" disabled={!pick.length || busy} onClick={go_}>{busy ? "Trazendo..." : pick.length ? `Trazer ${pick.length === 1 ? "1 texto" : pick.length + " textos"}` : "Trazer"}</button>
+        </div>
       </div>
     </div>
   );
