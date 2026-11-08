@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy import DateTime, Float, ForeignKey, Integer, UniqueConstraint, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from . import ai, profiles, rich, schemas, srs
+from . import ai, profiles, review_guard, rich, schemas, srs
 from . import media as media_mod
 from .config import request_settings as settings
 from .db import Base, get_db
@@ -429,10 +429,10 @@ class EnSentCard(Base):
     last_review: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
-def _sc_out(c: "EnSentCard | None") -> dict:
+def _sc_out(c: "EnSentCard | None", u=None) -> dict:
     """Como a frase está na revisão: tempos dos 4 botões e a última nota."""
     blank = EnSentCard(ease=2.5, interval_days=0, reps=0, lapses=0)
-    iv = srs.preview_intervals(c or blank)
+    iv = srs.preview_intervals(review_guard.preview_base(c, u) or blank)
     out = dict(intervals={str(k): v for k, v in iv.items()}, last=-1, back="")
     if c and c.last_rating >= 0:
         out["last"] = c.last_rating
@@ -796,7 +796,8 @@ def text_cards(tid: int, db: Session = Depends(get_db), user: User = Depends(cur
     """Estado de revisão de cada frase do texto: {id da frase: {intervals, last, back}}."""
     t = _own_text(db, user, tid)
     have = {c.sentence_id: c for c in db.scalars(select(EnSentCard).where(EnSentCard.user_id == user.id, EnSentCard.text_id == t.id)).all()}
-    return {str(s.id): _sc_out(have.get(s.id)) for s in _rows(db, t)}
+    um = review_guard.undo_map(db, "s", [c.id for c in have.values()])
+    return {str(s.id): _sc_out(c, um.get(c.id) if c else None) for s in _rows(db, t) for c in [have.get(s.id)]}
 
 
 @router.post("/sentences/{sid}/rate")
@@ -808,11 +809,12 @@ def sentence_rate(sid: int, body: RateIn, db: Session = Depends(get_db), user: U
         c = EnSentCard(user_id=user.id, sentence_id=s.id, text_id=t.id, ease=2.5, interval_days=0, reps=0, lapses=0)
         db.add(c)
     c.text_id = t.id
-    srs.apply_review(c, body.rating)
+    db.flush()  # a frase nova precisa de id para guardar como estava
+    review_guard.rate(db, "s", c, body.rating)  # clicar de novo troca a nota, não soma dias
     c.last_rating = body.rating
     profiles.touch_day(db, user.id)  # revisar frase também conta na sequência
     db.commit()
-    return dict(sid=s.id, **_sc_out(c))
+    return dict(sid=s.id, **_sc_out(c, db.get(review_guard.SrsUndo, ("s", c.id))))
 
 
 @router.get("/review")

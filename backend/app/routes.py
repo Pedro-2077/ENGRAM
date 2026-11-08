@@ -244,7 +244,8 @@ def review(cid: int, body: schemas.ReviewIn, db: Session = Depends(get_db), user
     c = db.get(Flashcard, cid)
     if not c or c.user_id != user.id:
         raise HTTPException(404, "Cartão não encontrado.")
-    srs.apply_review(c, body.rating)
+    from . import review_guard
+    review_guard.rate(db, "c", c, body.rating)  # clicar de novo no mesmo cartão troca a nota, não soma dias
     db.commit()
     return _card_out(c, _card_title(db, c))
 

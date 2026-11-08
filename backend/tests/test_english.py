@@ -428,7 +428,7 @@ def test_sentences_as_cards(client, auth):
     r = client.post(f"/api/en/sentences/{sids[0]}/rate", json={"rating": 0}, headers=auth).json()
     assert r["last"] == 0 and r["back"] in ("10 min", "9 min")
     r = client.post(f"/api/en/sentences/{sids[1]}/rate", json={"rating": 2}, headers=auth).json()
-    assert r["intervals"]["2"] == "4 d" and r["back"] == "1 d"
+    assert r["intervals"]["2"] == "1 d" and r["back"] == "1 d"  # clicar de novo troca a nota: os botões mostram a partir de antes dela
     assert client.post(f"/api/en/sentences/{sids[1]}/rate", json={"rating": 5}, headers=auth).status_code == 422
     # nada vence agora (Errei volta em 10 min)
     assert client.get("/api/en/review/count", headers=auth).json()["due"] == 0
