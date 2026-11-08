@@ -5,6 +5,7 @@ import { Ico, IC, plural } from "../components";
 import { CardImage, ClipButton, ClipLine, useClip } from "../cards/CardMedia";
 import { cardHtml } from "../cards/rich";
 import { SpeakEn } from "../en/speak";
+import { cardsApi } from "../en/cardsApi";
 
 const RATES = [
   { r: 0, label: "Errei" },
@@ -45,6 +46,7 @@ export function Study({ sourceId, materiaId, deck, embedded, onExit }: { sourceI
   const [waiting, setWaiting] = useState<Wait[]>([]);
   const [back, setBack] = useState<number[]>([]);
   const [now, setNow] = useState(Date.now());
+  const [sentN, setSentN] = useState(0); // frases do Inglês que também venceram (a revisão delas vem depois dos cartões)
   const t0 = useRef(Date.now());
   const global = !sourceId && !materiaId && !deck;
   const home = sourceId ? "/fonte/" + sourceId : materiaId ? "/materia/" + materiaId : deck ? "/ingles/palavras" : "/";
@@ -83,7 +85,7 @@ export function Study({ sourceId, materiaId, deck, embedded, onExit }: { sourceI
     const ws = [...waiting].sort((a, b) => a.at - b.at);
     setWaiting([]); setBack((b) => [...b, ...ws.map((w) => w.card.id)]); setQueue(ws.map((w) => w.card)); setShown(false);
   };
-  useEffect(() => { if (finished && global) api.stats().then((s) => setLeft(s.due_now)).catch(() => setLeft(0)); }, [finished, global]);
+  useEffect(() => { if (finished && global) { api.stats().then((s) => setLeft(s.due_now)).catch(() => setLeft(0)); cardsApi.count().then((c) => setSentN(c.due)).catch(() => setSentN(0)); } }, [finished, global]);
 
   const rate = useCallback(async (r: number) => {
     if (!card) return;
@@ -228,12 +230,14 @@ export function Study({ sourceId, materiaId, deck, embedded, onExit }: { sourceI
           <div className="stack" style={{ gap: 8 }}>
             {more > 0
               ? <button className="btn block" onClick={load}>Continuar com {more > 50 ? "os próximos 50" : more === 1 ? "o 1 que resta" : `os ${more} que restam`}</button>
-              : <button className="btn block" onClick={() => go(home)}>{deck ? "Voltar para Palavras" : "Voltar para Hoje"}</button>}
+              : global && sentN > 0
+                ? <button className="btn block" onClick={() => go("/ingles/revisar/hoje")}>Continuar com as frases do Inglês · {sentN}</button>
+                : <button className="btn block" onClick={() => go(home)}>{deck ? "Voltar para Palavras" : "Voltar para Hoje"}</button>}
             {worst && <>
               <button className="btn2 block" onClick={() => go(`/materia/${worst.id}/questoes`)}>Praticar questões de {worst.name}</button>
               <p className="mu" style={{ fontSize: 12, lineHeight: 1.5 }}>Sugestão: foi a matéria em que você mais errou hoje ({plural(worst.bad, "erro", "erros")}). Abre as Questões dentro dela.</p>
             </>}
-            {more > 0 && <button className="lk" style={{ alignSelf: "center" }} onClick={() => go("/")}>Voltar para Hoje</button>}
+            {(more > 0 || (global && sentN > 0)) && <button className="lk" style={{ alignSelf: "center" }} onClick={() => go("/")}>Voltar para Hoje</button>}
           </div>
         </div>
       </div>

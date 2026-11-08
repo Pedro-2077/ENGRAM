@@ -5,7 +5,7 @@ export type SCard = { intervals: Record<string, string>; last: number; back: str
 export type ReviewItem = { sentence: EnSentence; text_id: number; text_title: string; card: SCard };
 export type ReviewCount = { due: number; texts: { id: number; title: string; n: number }[] };
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (auth.token) headers.set("Authorization", "Bearer " + auth.token);
   if (init.body) headers.set("Content-Type", "application/json");

@@ -5,6 +5,7 @@ import { go, useRoute } from "./router";
 import { THEMES, Theme, applyTheme, loadTheme } from "./theme";
 import { Login } from "./pages/Login";
 import { Today } from "./pages/Today";
+import { cardsApi } from "./en/cardsApi";
 import { Materias } from "./pages/Materias";
 import { Materia } from "./pages/Materia";
 import { Organizar } from "./pages/Organizar";
@@ -106,7 +107,8 @@ export function App() {
   const { me } = useMe2(logged);
   useEffect(() => {
     if (!logged) return;
-    const f = () => api.stats().then((s) => setBadges({ hoje: s.due_now, caderno: s.notebook_pending })).catch(() => {});
+    // o número do Hoje soma os cartões (matérias e palavras) com as frases do Inglês que venceram
+    const f = () => Promise.all([api.stats(), cardsApi.count().catch(() => ({ due: 0 }))]).then(([s, c]) => setBadges({ hoje: s.due_now + c.due, caderno: s.notebook_pending })).catch(() => {});
     f();
     const h = window.setInterval(() => { if (!document.hidden) f(); }, 60000);
     return () => window.clearInterval(h);
@@ -117,7 +119,7 @@ export function App() {
   if (!logged) return <><AvatarDefs /><Login onDone={() => setLogged(true)} theme={theme} setTheme={setTheme} ThemePicker={ThemePicker} /></>;
   if (me?.deletion) return <><AvatarDefs /><Excluida purgeAt={me.deletion.purge_at} onLogout={logout} /></>;
 
-  const active = ["materias", "materia", "organizar", "fonte", "pesquisar", "questoes", "escrever", "prova"].includes(route.name) ? "materias" : route.name === "ingles-texto" || route.name === "ingles-editar" || route.name === "ingles-revisar" || (route.name === "estudar" && route.deck) ? "ingles" : route.name === "turmas" || route.name === "turma" ? "turmas" : route.name === "estudar" ? "hoje" : route.name;
+  const active = ["materias", "materia", "organizar", "fonte", "pesquisar", "questoes", "escrever", "prova"].includes(route.name) ? "materias" : route.name === "ingles-texto" || route.name === "ingles-editar" || (route.name === "ingles-revisar" && !route.fromHoje) || (route.name === "estudar" && route.deck) ? "ingles" : route.name === "turmas" || route.name === "turma" ? "turmas" : route.name === "estudar" || route.name === "ingles-revisar" ? "hoje" : route.name;
   const nav = [
     { id: "hoje", label: "Hoje", path: "/" },
     { id: "materias", label: "Matérias", path: "/materias" },
@@ -161,7 +163,7 @@ export function App() {
             {route.name === "turmas" && <Turmas key={route.token ?? ""} token={route.token} />}
             {route.name === "turma" && <Turma key={route.id} id={route.id} />}
             {route.name === "ingles-texto" && <InglesTexto key={route.id} id={route.id} />}
-            {route.name === "ingles-revisar" && <InglesRevisar key={(route.tid || 0) + ":" + (route.ids || []).join(",")} tid={route.tid} ids={route.ids} />}
+            {route.name === "ingles-revisar" && <InglesRevisar key={(route.tid || 0) + ":" + (route.ids || []).join(",") + (route.fromHoje ? "h" : "")} tid={route.tid} ids={route.ids} fromHoje={route.fromHoje} />}
             {route.name === "ingles-editar" && <InglesEditar key={route.id} id={route.id} idx={route.idx} />}
             {route.name === "questoes" && <Practice key={route.sourceId ?? 0} sourceId={route.sourceId} />}
             {route.name === "escrever" && <Essays key={route.sourceId ?? 0} sourceId={route.sourceId} />}

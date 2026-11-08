@@ -19,7 +19,7 @@ const whenLbl = (iso: string | null) => {
 };
 
 /** Revisão das frases do Inglês: as que venceram hoje, de todos os textos (ou as difíceis de um texto). Mesma lógica dos cartões. */
-export function InglesRevisar({ tid, ids }: { tid?: number; ids?: number[] }) {
+export function InglesRevisar({ tid, ids, fromHoje }: { tid?: number; ids?: number[]; fromHoje?: boolean }) {
   const [q, setQ] = useState<ReviewItem[] | null>(null);
   const [nextAt, setNextAt] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -75,7 +75,7 @@ export function InglesRevisar({ tid, ids }: { tid?: number; ids?: number[] }) {
     return () => window.removeEventListener("keydown", f);
   });
 
-  const back = () => { pl.stop(); go(hardMode ? `/ingles/texto/${tid}` : "/ingles"); };
+  const back = () => { pl.stop(); go(hardMode ? `/ingles/texto/${tid}` : fromHoje ? "/" : "/ingles"); };
   const head = (
     <div className="row" style={{ gap: 4, flexWrap: "nowrap", minWidth: 0 }}>
       <button className="more" aria-label="Voltar" onClick={back}><Ico d={IC.back} s={20} /></button>
@@ -107,7 +107,7 @@ export function InglesRevisar({ tid, ids }: { tid?: number; ids?: number[] }) {
                 <p className="mu">{nextAt ? "A próxima frase volta " + whenLbl(nextAt) + "." : "Leia um texto e diga como foi cada frase: elas entram na revisão."}</p>
               </>
             )}
-            <button className="btn" onClick={back}>{hardMode ? "Voltar para o texto" : "Voltar para Inglês"}</button>
+            <button className="btn" onClick={back}>{hardMode ? "Voltar para o texto" : fromHoje ? "Voltar para Hoje" : "Voltar para Inglês"}</button>
           </div>
         </div>
       </div>

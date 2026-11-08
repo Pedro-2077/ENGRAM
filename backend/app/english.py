@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy import DateTime, Float, ForeignKey, Integer, UniqueConstraint, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from . import ai, rich, schemas, srs
+from . import ai, profiles, rich, schemas, srs
 from . import media as media_mod
 from .config import request_settings as settings
 from .db import Base, get_db
@@ -810,6 +810,7 @@ def sentence_rate(sid: int, body: RateIn, db: Session = Depends(get_db), user: U
     c.text_id = t.id
     srs.apply_review(c, body.rating)
     c.last_rating = body.rating
+    profiles.touch_day(db, user.id)  # revisar frase também conta na sequência
     db.commit()
     return dict(sid=s.id, **_sc_out(c))
 
