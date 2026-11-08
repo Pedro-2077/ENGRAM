@@ -13,7 +13,7 @@ export type Route =
   | { name: "turmas"; token?: string }
   | { name: "turma"; id: number }
   | { name: "ingles-texto"; id: number }
-  | { name: "ingles-revisar"; tid?: number; ids?: number[]; fromHoje?: boolean }
+  | { name: "ingles-revisar"; tid?: number; ids?: number[]; fromHoje?: boolean; col?: number }
   | { name: "ingles-editar"; id: number; idx: number }
   | { name: "questoes"; sourceId?: number }
   | { name: "escrever"; sourceId?: number }
@@ -41,6 +41,7 @@ export function parse(hash: string): Route {
   }
   if (p[0] === "fonte" && Number(p[1])) return { name: "fonte", id: Number(p[1]) };
   if (p[0] === "ingles" && p[1] === "revisar" && p[2] === "hoje") return { name: "ingles-revisar", fromHoje: true };
+  if (p[0] === "ingles" && p[1] === "revisar" && p[2] === "c" && Number(p[3])) return { name: "ingles-revisar", col: Number(p[3]) };
   if (p[0] === "ingles" && p[1] === "revisar") return { name: "ingles-revisar", tid: Number(p[2]) || undefined, ids: p[3] ? p[3].split(",").map(Number).filter(Boolean) : undefined };
   if (p[0] === "ingles" && p[1] === "texto" && Number(p[2]) && p[3] === "editar") return { name: "ingles-editar", id: Number(p[2]), idx: Number(p[4]) || 0 };
   if (p[0] === "ingles" && p[1] === "texto" && Number(p[2])) return { name: "ingles-texto", id: Number(p[2]) };

@@ -163,7 +163,7 @@ export function App() {
             {route.name === "turmas" && <Turmas key={route.token ?? ""} token={route.token} />}
             {route.name === "turma" && <Turma key={route.id} id={route.id} />}
             {route.name === "ingles-texto" && <InglesTexto key={route.id} id={route.id} />}
-            {route.name === "ingles-revisar" && <InglesRevisar key={(route.tid || 0) + ":" + (route.ids || []).join(",") + (route.fromHoje ? "h" : "")} tid={route.tid} ids={route.ids} fromHoje={route.fromHoje} />}
+            {route.name === "ingles-revisar" && <InglesRevisar key={(route.tid || 0) + ":" + (route.ids || []).join(",") + (route.fromHoje ? "h" : "") + "c" + (route.col || 0)} tid={route.tid} ids={route.ids} fromHoje={route.fromHoje} col={route.col} />}
             {route.name === "ingles-editar" && <InglesEditar key={route.id} id={route.id} idx={route.idx} />}
             {route.name === "questoes" && <Practice key={route.sourceId ?? 0} sourceId={route.sourceId} />}
             {route.name === "escrever" && <Essays key={route.sourceId ?? 0} sourceId={route.sourceId} />}

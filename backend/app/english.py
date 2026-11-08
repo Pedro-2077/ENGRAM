@@ -460,6 +460,22 @@ def _due_n(db: Session, user_id: int, tid: int | None = None) -> int:
     return db.scalar(q) or 0
 
 
+def _rev_today(db: Session, user_id: int, tid: int) -> tuple[int, int]:
+    """Revisão de hoje das frases de um texto: (faltam, feitas).
+
+    Faltam = vencidas agora + as que você errou e estão esperando os 10 min para voltar.
+    Feitas = revisadas hoje e que já foram para outro dia.
+    """
+    now = datetime.now(timezone.utc)
+    start = datetime.combine(profiles.today(), datetime.min.time(), tzinfo=profiles.TZ).astimezone(timezone.utc)
+    w = (EnSentCard.user_id == user_id, EnSentCard.text_id == tid)
+    n = lambda *c: db.scalar(select(func.count()).select_from(EnSentCard).join(EnSentence, EnSentence.id == EnSentCard.sentence_id).where(*w, *c)) or 0  # noqa: E731
+    late = n(EnSentCard.due <= now)
+    wait = n(EnSentCard.due > now, EnSentCard.interval_days == 0, EnSentCard.last_review >= start)
+    done = n(EnSentCard.due > now, EnSentCard.interval_days > 0, EnSentCard.last_review >= start)
+    return late + wait, done
+
+
 def _text_out(db: Session, t: EnText) -> dict:
     rows = db.execute(select(EnSentence.en, EnSentence.aud).where(EnSentence.text_id == t.id)).all()
     n = len(rows)
@@ -470,7 +486,7 @@ def _text_out(db: Session, t: EnText) -> dict:
     return dict(id=t.id, title=t.title, kind=t.kind, n=n, pos=min(t.pos, max(0, n - 1)), seen=t.seen,
                 source_id=t.source_id, materia=mat.name if mat else "", created_at=t.created_at, opened=t.opened_at is not None,
                 opened_at=t.opened_at, aud_n=sum(1 for _, a in rows if a), words_n=words or 0, collection_id=t.collection_id, ord=t.ord or 0,
-                lesson=_lesson(db, t), due_n=_due_n(db, t.user_id, t.id),
+                lesson=_lesson(db, t), due_n=_due_n(db, t.user_id, t.id), rev=_rev_today(db, t.user_id, t.id),
                 rated_n=db.scalar(select(func.count()).select_from(EnSentCard).where(EnSentCard.user_id == t.user_id, EnSentCard.text_id == t.id)) or 0)
 
 

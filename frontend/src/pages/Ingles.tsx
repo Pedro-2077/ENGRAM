@@ -589,7 +589,19 @@ function whenOf(t: EnText) {
 const nextOf = (ts: EnText[]) => ts.find((t) => !isFin(t)) || ts[0];
 const openText = (t: EnText) => go("/ingles/texto/" + t.id);
 
-const dueOf = (t: EnText) => (t as EnText & { due_n?: number }).due_n || 0;
+/** revisão de hoje do texto: [faltam (vencidas + erradas esperando os 10 min), feitas hoje] */
+const revOf = (t: EnText) => (t as EnText & { rev?: [number, number] }).rev || [0, 0];
+const emDia = (t: EnText) => isFin(t) && revOf(t)[0] === 0;
+/** O que a barra da coleção mostra: a revisão de hoje (se tem), senão a leitura, senão "Em dia". */
+function colState(texts: EnText[]) {
+  const pend = texts.reduce((a, t) => a + revOf(t)[0], 0), done = texts.reduce((a, t) => a + revOf(t)[1], 0);
+  const fr = texts.reduce((a, t) => a + t.n, 0);
+  const rd = texts.reduce((a, t) => a + (isFin(t) ? t.n : t.pos + (isNew(t) ? 0 : 1)), 0);
+  const ok = texts.filter(emDia).length;
+  if (pend > 0) { const pct = Math.floor((done / (done + pend)) * 100); return { mode: "rev" as const, pct, lbl: "Revisão de hoje · " + pct + "%", pend, ok }; }
+  if (texts.some((t) => !isFin(t))) { const pct = fr ? Math.round((rd / fr) * 100) : 0; return { mode: "read" as const, pct, lbl: "Leitura · " + pct + "%", pend, ok }; }
+  return { mode: "ok" as const, pct: 100, lbl: texts.length ? "Em dia" : "", pend, ok };
+}
 const CARDS = "M4 8h12v12H4z M8 4h12v12";
 
 function TextCard({ t, menu }: { t: EnText; menu: { label: string; sub?: string; danger?: boolean; onClick: () => void }[] }) {
@@ -612,7 +624,7 @@ function TextCard({ t, menu }: { t: EnText; menu: { label: string; sub?: string;
       <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap", gap: 8 }}>
         <span className="mu" style={{ fontSize: 12 }}>{statusOf(t)}</span>
         <span className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
-          {dueOf(t) > 0 ? <span className="badge en-dueb">{dueOf(t)} para revisar</span> : fin ? <span className="badge ok">Concluído</span> : nw && <span className="badge">Novo</span>}
+          {revOf(t)[0] > 0 ? <span className="badge en-dueb">{revOf(t)[0]} para revisar</span> : fin ? <span className="badge ok">Em dia</span> : nw && <span className="badge">Novo</span>}
           <span className="ex-go">{ctaOf(t)} ›</span>
         </span>
       </div>
@@ -621,32 +633,40 @@ function TextCard({ t, menu }: { t: EnText; menu: { label: string; sub?: string;
 }
 
 function ColCard({ c, texts, onRen, onDel, onAdd }: { c: EnCollection; texts: EnText[]; onRen: () => void; onDel: () => void; onAdd: () => void }) {
-  const done = texts.filter(isFin).length;
-  const fr = texts.reduce((a, t) => a + t.n, 0);
-  const rd = texts.reduce((a, t) => a + (isFin(t) ? t.n : t.pos + (isNew(t) ? 0 : 1)), 0);
+  const st = colState(texts);
   const nx = nextOf(texts);
   const open = () => go("/ingles/colecao/" + c.id);
   return (
     <div className="panel ex-cc">
       <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap", gap: 8, alignItems: "flex-start" }}>
         <button type="button" className="ex-tt ex-cth" onClick={open}><span className="ex-cic" style={{ background: COLC[c.color % COLC.length] }}><Ico d={FOLD} s={18} /></span>
-          <span style={{ minWidth: 0 }}><h2>{c.name}</h2><span className="mu ex-meta">{plural(texts.length, "texto", "textos")} · {done} {done === 1 ? "concluído" : "concluídos"}</span></span></button>
+          <span style={{ minWidth: 0 }}><h2>{c.name}</h2><span className="mu ex-meta">{plural(texts.length, "texto", "textos")} · {st.ok} em dia</span></span></button>
         <Dots label={"Mais ações de " + c.name} items={[{ label: "Abrir coleção", onClick: open }, { label: "Renomear...", onClick: onRen }, { label: "Apagar coleção...", sub: "os textos não são apagados", danger: true, onClick: onDel }]} />
       </div>
-      <div className="en-pg"><i style={{ width: (fr ? Math.round((rd / fr) * 100) : 0) + "%" }} /></div>
-      <p className="ex-next">{nx ? (isFin(nx) ? "Tudo lido. Que tal revisar?" : `Próximo: ${nx.title} · ${statusOf(nx)}`) : "Sem textos ainda"}</p>
+      <ColBar st={st} />
+      <p className="ex-next">{!texts.length ? "Sem textos ainda" : st.mode === "rev" ? `${st.pend === 1 ? "Falta" : "Faltam"} ${plural(st.pend, "frase", "frases")} para revisar hoje` : st.mode === "read" && nx ? `Próximo: ${nx.title} · ${statusOf(nx)}` : "Tudo lido e revisado."}</p>
       <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap", gap: 8 }}>
         <button type="button" className="lk" onClick={open}>{texts.length ? `Ver os ${texts.length} textos` : "Abrir"}</button>
-        <button type="button" className="btn ex-cont" onClick={() => (nx ? openText(nx) : onAdd())}>{nx ? ctaOf(nx) : "Adicionar textos"} ›</button>
+        {st.mode === "rev"
+          ? <button type="button" className="btn ex-cont" onClick={() => go("/ingles/revisar/c/" + c.id)}>Revisar · {st.pend}</button>
+          : <button type="button" className="btn ex-cont" onClick={() => (nx ? openText(nx) : onAdd())}>{nx ? ctaOf(nx) : "Adicionar textos"} ›</button>}
       </div>
     </div>
   );
 }
 
+/** Barra da coleção: revisão de hoje em %, leitura em %, ou cheia e verde quando está tudo em dia. */
+function ColBar({ st, big }: { st: ReturnType<typeof colState>; big?: boolean }) {
+  return (
+    <div className="ex-cb">
+      <div className={"en-pg ex-cbp" + (big ? " big" : "") + (st.mode === "ok" ? " ok" : "")} role="progressbar" aria-valuenow={st.pct} aria-valuemin={0} aria-valuemax={100} aria-label={st.lbl}><i style={{ width: st.pct + "%" }} /></div>
+      {st.lbl && <span className={"ex-cbl" + (st.mode === "ok" ? " ok" : "")}>{st.mode === "ok" && <Ico d={CHECK} s={12} />}{st.lbl}</span>}
+    </div>
+  );
+}
+
 function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, audN, audPane, bookPane, audPlay, onAddAud }: { audPlay: (() => void) | null; onAddAud: () => void; c: EnCollection; texts: EnText[]; menu: (t: EnText) => { label: string; sub?: string; danger?: boolean; onClick: () => void }[]; onAdd: () => void; onRen: () => void; onDel: () => void; onOrder: (ids: number[]) => void; ctab: "t" | "a" | "b"; setCtab: (t: "t" | "a" | "b") => void; audN: number; audPane: ReactNode; bookPane: ReactNode }) {
-  const done = texts.filter(isFin).length;
-  const fr = texts.reduce((a, t) => a + t.n, 0);
-  const rd = texts.reduce((a, t) => a + (isFin(t) ? t.n : t.pos + (isNew(t) ? 0 : 1)), 0);
+  const st = colState(texts);
   const nx = nextOf(texts);
   const swap = (i: number, d: number) => { const ids = texts.map((t) => t.id); const j = i + d; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; onOrder(ids); };
   return (
@@ -660,7 +680,7 @@ function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, 
               <h1 className="en-h1" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{c.name}</h1>
               <ColInfo ctab={ctab} />
             </div>
-            <p className="mu ex-sub">{plural(texts.length, "texto", "textos")} · {done} {done === 1 ? "concluído" : "concluídos"}</p>
+            <p className="mu ex-sub">{plural(texts.length, "texto", "textos")} · {st.ok} em dia</p>
           </div>
         </div>
         <div className="row" style={{ gap: 8, flexWrap: "nowrap", flex: "0 0 auto" }}>
@@ -668,15 +688,17 @@ function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, 
           <Dots label={"Mais ações de " + c.name} items={[{ label: "Renomear...", onClick: onRen }, { label: "Apagar coleção...", sub: "os textos não são apagados", danger: true, onClick: onDel }]} />
         </div>
       </div>
-      {ctab !== "b" && <div className="en-pg big"><i style={{ width: (fr ? Math.round((rd / fr) * 100) : 0) + "%" }} /></div>}
-      {ctab !== "b" && nx && <p className="ex-next">{isFin(nx) ? "Tudo lido. Que tal revisar?" : `Próximo: ${nx.title} · ${statusOf(nx)}`}</p>}
+      {ctab !== "b" && <ColBar st={st} big />}
+      {ctab !== "b" && nx && <p className="ex-next">{st.mode === "rev" ? `${st.pend === 1 ? "Falta" : "Faltam"} ${plural(st.pend, "frase", "frases")} para revisar hoje` : st.mode === "read" ? `Próximo: ${nx.title} · ${statusOf(nx)}` : "Tudo lido e revisado."}</p>}
       <div className="ex-cbar">
       <div className="tabs ex-ctabs" role="tablist" aria-label="Conteúdo da coleção">
         <button role="tab" aria-selected={ctab === "t"} className={ctab === "t" ? "on" : ""} onClick={() => setCtab("t")}>Textos · {texts.length}</button>
         <button role="tab" aria-selected={ctab === "a"} className={ctab === "a" ? "on" : ""} onClick={() => setCtab("a")}>Áudios · {audN}</button>
         <button role="tab" aria-selected={ctab === "b"} className={ctab === "b" ? "on" : ""} onClick={() => setCtab("b")}>Só inglês</button>
       </div>
-      {ctab === "t" && nx && <button type="button" className="btn ex-cont" onClick={() => openText(nx)}>{ctaOf(nx)} ›</button>}
+      {ctab === "t" && nx && (st.mode === "rev"
+        ? <button type="button" className="btn ex-cont" onClick={() => go("/ingles/revisar/c/" + c.id)}>Revisar · {st.pend}</button>
+        : <button type="button" className="btn ex-cont" onClick={() => openText(nx)}>{ctaOf(nx)} ›</button>)}
       {ctab === "a" && <button type="button" className="btn ex-cont" disabled={!audPlay} onClick={() => audPlay && audPlay()}><Ico d={PLAY} s={15} />Ouvir tudo</button>}
       </div>
       {ctab === "b" ? bookPane : ctab === "a" ? audPane : <>
@@ -686,7 +708,7 @@ function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, 
             <div key={t.id} className="ex-li" role="listitem">
               <span className="ex-ln">{i + 1}</span>
               <button type="button" className="ex-lt" onClick={() => openText(t)}>
-                <span className="ex-ltt">{t.title}{dueOf(t) > 0 ? <span className="badge en-dueb">{dueOf(t)} para revisar</span> : isFin(t) ? <span className="badge ok"><Ico d={CHECK} s={12} />Concluído</span> : nx && nx.id === t.id && <span className="badge ex-nb">Próximo</span>}</span>
+                <span className="ex-ltt">{t.title}{revOf(t)[0] > 0 ? <span className="badge en-dueb">{revOf(t)[0]} para revisar</span> : emDia(t) ? <span className="badge ok"><Ico d={CHECK} s={12} />Em dia</span> : nx && nx.id === t.id && <span className="badge ex-nb">Próximo</span>}</span>
                 <span className="mu ex-meta">{plural(t.n, "frase", "frases")} · {statusOf(t)} · <Ico d={MIC} s={11} /> {t.aud_n}/{t.n}</span>
                 {!isFin(t) && <span className="en-pg"><i style={{ width: pctOf(t) + "%" }} /></span>}
               </button>

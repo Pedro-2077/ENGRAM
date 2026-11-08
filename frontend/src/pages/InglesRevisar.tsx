@@ -5,6 +5,7 @@ import { go } from "../router";
 import { usePlayer } from "../en/player";
 import { cardsApi, NEW_CARD, RATE_LABELS, ReviewItem } from "../en/cardsApi";
 import { Timeline } from "./InglesTexto";
+import { Ring } from "./Study";
 
 const CHECK = "M5 12.5l4.5 4.5L19 7.5";
 const FOLD = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
@@ -19,7 +20,7 @@ const whenLbl = (iso: string | null) => {
 };
 
 /** Revisão das frases do Inglês: as que venceram hoje, de todos os textos (ou as difíceis de um texto). Mesma lógica dos cartões. */
-export function InglesRevisar({ tid, ids, fromHoje }: { tid?: number; ids?: number[]; fromHoje?: boolean }) {
+export function InglesRevisar({ tid, ids, fromHoje, col }: { tid?: number; ids?: number[]; fromHoje?: boolean; col?: number }) {
   const [q, setQ] = useState<ReviewItem[] | null>(null);
   const [nextAt, setNextAt] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -27,7 +28,9 @@ export function InglesRevisar({ tid, ids, fromHoje }: { tid?: number; ids?: numb
   const [k, setK] = useState(0);
   const [shown, setShown] = useState(false);
   const [marks, setMarks] = useState<number[]>([]);
-  const [requeued, setRequeued] = useState<Set<number>>(new Set());
+  // frases que você errou: esperam os 10 min e voltam nesta mesma revisão (igual aos cartões)
+  const [waiting, setWaiting] = useState<{ it: ReviewItem; at: number }[]>([]);
+  const [now, setNow] = useState(Date.now());
   const [toast, setToast] = useState("");
   const hardMode = !!(tid && ids && ids.length);
 
@@ -39,7 +42,12 @@ export function InglesRevisar({ tid, ids, fromHoje }: { tid?: number; ids?: numb
         setQ(r.sentences.filter((x) => ids!.includes(x.id)).map((x) => ({ sentence: x, text_id: r.text.id, text_title: r.text.title, card: c[String(x.id)] || NEW_CARD })));
       }).catch((e) => setErr((e as Error).message));
     } else {
-      cardsApi.review().then((r) => { setQ(r.items); setNextAt(r.next); }).catch((e) => setErr((e as Error).message));
+      Promise.all([cardsApi.review(), col ? api.enTexts() : Promise.resolve(null), col ? api.enCollections() : Promise.resolve(null)]).then(([r, ts, cs]) => {
+        // revisão de uma coleção: só as frases dos textos dela
+        const inCol = ts ? new Set(ts.filter((t) => t.collection_id === col).map((t) => t.id)) : null;
+        if (cs) setTitle(cs.find((c) => c.id === col)?.name || "");
+        setQ(inCol ? r.items.filter((x) => inCol.has(x.text_id)) : r.items); setNextAt(r.next);
+      }).catch((e) => setErr((e as Error).message));
     }
   };
   useEffect(load, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -55,13 +63,27 @@ export function InglesRevisar({ tid, ids, fromHoje }: { tid?: number; ids?: numb
     pl.stop();
     cardsApi.rate(it.sentence.id, r).catch((e) => say("Não deu para salvar como foi: " + (e as Error).message));
     setMarks((m) => [...m, r]);
-    // Errei: a frase volta no fim desta revisão (uma vez), como o "volta em 10 min" dos cartões
-    if (r === 0 && !requeued.has(it.sentence.id)) {
-      setRequeued((x) => new Set(x).add(it.sentence.id));
-      setQ([...q, { ...it, card: { ...it.card, intervals: { "0": "10 min", "1": "1 d", "2": "1 d", "3": "3 d" } } }]);
+    // Errei: a frase espera 10 min e volta nesta revisão, como nos cartões
+    if (r === 0) {
+      setWaiting((w) => [...w.filter((x) => x.it.sentence.id !== it.sentence.id), { it: { ...it, card: { ...it.card, intervals: { "0": "10 min", "1": "1 d", "2": "1 d", "3": "3 d" } } }, at: Date.now() + 600000 }]);
+      setNow(Date.now());
     }
     setShown(false); setK(k + 1);
   };
+  useEffect(() => {
+    if (waiting.length === 0) return;
+    const h = window.setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      const ready = waiting.filter((w) => w.at <= t);
+      if (!ready.length) return;
+      setWaiting((ws) => ws.filter((w) => w.at > t));
+      setQ((cur) => [...(cur || []), ...ready.map((w) => w.it)]);
+    }, 1000);
+    return () => window.clearInterval(h);
+  }, [waiting]);
+  const reviewNow = () => { const ws = [...waiting].sort((a, b) => a.at - b.at); setWaiting([]); setQ((cur) => [...(cur || []), ...ws.map((w) => w.it)]); setShown(false); };
+
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
       if (!it) return;
@@ -75,16 +97,40 @@ export function InglesRevisar({ tid, ids, fromHoje }: { tid?: number; ids?: numb
     return () => window.removeEventListener("keydown", f);
   });
 
-  const back = () => { pl.stop(); go(hardMode ? `/ingles/texto/${tid}` : fromHoje ? "/" : "/ingles"); };
+  const back = () => { pl.stop(); go(hardMode ? `/ingles/texto/${tid}` : fromHoje ? "/" : col ? "/ingles/colecao/" + col : "/ingles"); };
   const head = (
     <div className="row" style={{ gap: 4, flexWrap: "nowrap", minWidth: 0 }}>
       <button className="more" aria-label="Voltar" onClick={back}><Ico d={IC.back} s={20} /></button>
-      <h1 className="en-h1">{hardMode ? "Difíceis de " + (title || "...") : "Revisão do Inglês"}</h1>
+      <h1 className="en-h1">{hardMode ? "Difíceis de " + (title || "...") : col ? "Revisar " + (title || "a coleção") : "Revisão do Inglês"}</h1>
     </div>
   );
 
   if (err) return <div className="en-page stack" style={{ gap: 18 }}>{head}<div className="en-er" role="alert"><div><b>Não deu para abrir a revisão.</b><br /><span className="mu">{err}</span></div><button className="btn2" onClick={load}>Tentar de novo</button></div></div>;
   if (!q) return <div className="en-page stack" style={{ gap: 18 }}>{head}<p className="en-ld mu"><span className="spin" style={{ display: "inline-flex" }}><Ico d={SPIN} s={16} /></span>Buscando as frases...</p></div>;
+
+  if (!it && waiting.length > 0) {
+    const next = Math.min(...waiting.map((w) => w.at));
+    const one = waiting.length === 1;
+    return (
+      <div className="en-page stack" style={{ gap: 18 }}>
+        {head}
+        <div className="study-wrap">
+          <div className="row" style={{ justifyContent: "flex-end" }}><span className="mono">{marks.length} REVISADAS · {waiting.length} ESPERANDO</span></div>
+          <div className="panel wt">
+            <Ring left={next - now} full={600000} />
+            <span className="mono">QUASE LÁ</span>
+            <h2>{one ? "Falta 1 frase" : `Faltam ${waiting.length} frases`}</h2>
+            <p className="mu">{one ? "Você errou esta frase há pouco. Ela volta quando o tempo acabar, para fixar melhor." : "Você errou estas frases há pouco. A próxima volta quando o tempo acabar, e as outras em seguida."}</p>
+            <div className="wt-acts">
+              <button className="btn2" onClick={back}>Sair e continuar depois</button>
+              <button className="lk" onClick={reviewNow}><Ico d="M4 12a8 8 0 1 0 2.3-5.7 M4 4v4h4" s={15} />Revisar agora mesmo</button>
+            </div>
+            <p className="mu" style={{ fontSize: 12.5 }}>Se sair, {one ? "ela espera" : "elas esperam"} por você em Hoje.</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!it) {
     const cnt = [0, 1, 2, 3].map((r) => marks.filter((x) => x === r).length);
@@ -107,7 +153,7 @@ export function InglesRevisar({ tid, ids, fromHoje }: { tid?: number; ids?: numb
                 <p className="mu">{nextAt ? "A próxima frase volta " + whenLbl(nextAt) + "." : "Leia um texto e diga como foi cada frase: elas entram na revisão."}</p>
               </>
             )}
-            <button className="btn" onClick={back}>{hardMode ? "Voltar para o texto" : fromHoje ? "Voltar para Hoje" : "Voltar para Inglês"}</button>
+            <button className="btn" onClick={back}>{hardMode ? "Voltar para o texto" : fromHoje ? "Voltar para Hoje" : col ? "Voltar para a coleção" : "Voltar para Inglês"}</button>
           </div>
         </div>
       </div>

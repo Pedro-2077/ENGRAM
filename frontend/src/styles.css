@@ -1037,3 +1037,9 @@ body.has-ap .main{padding-bottom:120px}
 .badge.en-dueb{color:var(--act);background:color-mix(in srgb,var(--ac) 16%,transparent)}
 .en-src{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mu)}
 @media(max-width:600px){.en-sum{grid-template-columns:repeat(2,1fr)}.en-due{flex-wrap:wrap}.en-due .btn{width:100%}.en-q{display:none}}
+/* barra da coleção: revisão de hoje, leitura ou em dia */
+.ex-cb{display:flex;flex-direction:column;gap:6px}
+.ex-cbp i{transition:width .8s cubic-bezier(.2,.8,.2,1)}
+.ex-cbp.ok i{background:var(--ok)}
+.ex-cbl{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:var(--act)}
+.ex-cbl.ok{color:var(--ok)}

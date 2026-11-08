@@ -19,7 +19,7 @@ type Wait = { card: Card; at: number };
 const REDO = "M4 12a8 8 0 1 0 2.3-5.7 M4 4v4h4";
 const mmss = (ms: number) => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); };
 
-function Ring({ left, full }: { left: number; full: number }) {
+export function Ring({ left, full }: { left: number; full: number }) {
   const C = 2 * Math.PI * 58;
   const frac = Math.max(0, Math.min(1, left / full));
   return (
