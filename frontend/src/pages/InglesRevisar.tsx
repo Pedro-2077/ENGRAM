@@ -118,14 +118,14 @@ export function InglesRevisar({ tid, ids, fromHoje, col }: { tid?: number; ids?:
         <div className="overlay" onClick={back}>
           <div className="dialog cm-dlg panel stack rq-box" role="dialog" aria-modal="true" aria-labelledby="rq-t" onClick={(e) => e.stopPropagation()}>
             <h2 id="rq-t">Como quer revisar?</h2>
-            <p className="mu" style={{ margin: 0, lineHeight: 1.5 }}>Você escolhe uma vez e o Engram lembra. Dá para trocar a qualquer hora durante a revisão.</p>
+            <p className="mu" style={{ margin: 0, lineHeight: 1.5 }}>Você escolhe uma vez e o Engram lembra. Vale também na leitura, e dá para trocar a qualquer hora.</p>
             <button type="button" className={"rq-op" + (ask === "hidden" ? " on" : "")} onClick={() => setAsk("hidden")} aria-pressed={ask === "hidden"}>
               <span className="rq-ic"><Ico d={EYEOFF} s={20} /></span>
-              <span className="rq-t"><b>Tentar entender primeiro <span className="badge rq-rec">recomendado</span></b><small>A tradução fica escondida até você tocar em Mostrar tradução. O esforço de lembrar é o que fixa.</small></span><span className="rq-r" />
+              <span className="rq-t"><b>Tentar entender primeiro <span className="badge rq-rec">recomendado</span></b><small>Tocar numa palavra não mostra o significado. Tudo fica escondido até você tocar em Mostrar tradução. O esforço de lembrar é o que fixa.</small></span><span className="rq-r" />
             </button>
             <button type="button" className={"rq-op" + (ask === "open" ? " on" : "")} onClick={() => setAsk("open")} aria-pressed={ask === "open"}>
               <span className="rq-ic"><Ico d={EYE} s={20} /></span>
-              <span className="rq-t"><b>Com a tradução aberta</b><small>A tradução já aparece junto com a frase. Bom para quando o texto ainda está difícil.</small></span><span className="rq-r" />
+              <span className="rq-t"><b>Com ajuda nas palavras</b><small>Tocar numa palavra mostra o significado. A frase inteira continua no Mostrar tradução. Bom para quando o texto ainda está difícil.</small></span><span className="rq-r" />
             </button>
             <div className="cm-btns"><button className="btn2" onClick={back}>Cancelar</button><button className="btn" onClick={() => setTr(ask)}>Começar a revisão</button></div>
           </div>

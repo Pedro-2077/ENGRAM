@@ -1724,6 +1724,26 @@ def sentence_expression(sid: int, body: SpanIn, db: Session = Depends(get_db), u
     return _marks_of(db, user.id, [s]).get(str(s.id), {"bold": [], "ex": []})
 
 
+@router.patch("/sentences/{sid}/expression")
+def sentence_expression_edit(sid: int, body: SpanIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Corrige o sentido de uma expressão já marcada (aba Destaques do Editar texto). O cartão dela em Palavras acompanha."""
+    s, _ = _own_sentence(db, user, sid)
+    m = db.scalar(select(EnMark).where(EnMark.sentence_id == s.id, EnMark.user_id == user.id, EnMark.kind == "x", EnMark.a == body.a, EnMark.b == body.b))
+    if m is None:
+        raise HTTPException(404, "Essa expressão não está mais marcada nesta frase.")
+    meaning = body.meaning.strip()
+    if not meaning:
+        raise HTTPException(422, "Escreva o sentido da expressão.")
+    old = m.meaning
+    m.meaning = meaning[:300]
+    toks = [w for w in s.en.split() if w]
+    c = _find_word(db, user, _clean_span(toks[m.a:m.b + 1]))
+    if c is not None and c.origin == "expressao" and (c.back or "") == (old or ""):
+        c.back = m.meaning
+    db.commit()
+    return _marks_of(db, user.id, [s]).get(str(s.id), {"bold": [], "ex": []})
+
+
 @router.delete("/sentences/{sid}/expression")
 def sentence_expression_off(sid: int, a: int, b: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Desmarca a expressão (o cartão dela em Palavras continua: você apaga lá se quiser)."""

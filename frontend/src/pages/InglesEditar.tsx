@@ -4,6 +4,8 @@ import { Confirm, Ico, IC } from "../components";
 import { go } from "../router";
 import { AudioField } from "../cards/AudioField";
 import { AudioPanel, SuggestConfirm, TermsPanel, useMapper } from "../en/MapSentence";
+import { BOLD, HighlightsPanel, HLIC } from "../en/Highlights";
+import { marksApi, NO_MARKS, SMarks } from "../en/marksApi";
 
 const DOC = "M5 6h14 M5 11h14 M5 16h9";
 const LINK = "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1";
@@ -15,6 +17,7 @@ const WHY = {
   frase: "O texto, a tradução e o seu áudio desta frase.",
   termos: "Ligue cada palavra em inglês à tradução dela. No leitor, tocar numa palavra acende o par.",
   audio: "Diz onde cada palavra começa no seu áudio. No leitor, a palavra acende enquanto toca, e tocar nela leva o áudio até ali.",
+  des: "O que você marcou nesta frase, lendo ou aqui. Toque numa palavra e depois em outra para pegar o trecho.",
 };
 const has = (t: (number | null)[]) => t.some((x) => x !== null && x !== undefined);
 
@@ -47,13 +50,14 @@ function HowItLooks({ kind }: { kind: "termos" | "audio" }) {
   );
 }
 
-type Filter = "all" | "nopt" | "noaud" | "noterms";
+type Filter = "all" | "nopt" | "noaud" | "noterms" | "des";
 type Save = "" | "saving" | "saved" | "err";
 const FILTERS: [Filter, string, (s: EnSentence) => boolean][] = [
   ["all", "Todas", () => true],
   ["nopt", "Sem tradução", (s) => !s.pt],
   ["noaud", "Sem áudio", (s) => !s.aud],
   ["noterms", "Sem termos", (s) => !!s.pt && !s.terms.length],
+  ["des", "Com destaques", () => false], // usa as marcas (negrito e expressões), ver flOf
 ];
 
 function useMq(q: string) {
@@ -71,7 +75,8 @@ export function InglesEditar({ id, idx }: { id: number; idx: number }) {
   const [sel, setSel] = useState(idx);
   const [mv, setMv] = useState<"list" | "det">("det");
   const [filter, setFilter] = useState<Filter>("all");
-  const [tab, setTab] = useState<"frase" | "termos" | "audio">("frase");
+  const [tab, setTab] = useState<"frase" | "termos" | "audio" | "des">("frase");
+  const [marks, setMarks] = useState<Record<string, SMarks>>({});
   const [en, setEn] = useState("");
   const [pt, setPt] = useState("");
   const [audBusy, setAudBusy] = useState(false);
@@ -91,6 +96,7 @@ export function InglesEditar({ id, idx }: { id: number; idx: number }) {
     setErr("");
     api.enText(id).then((r) => { setText(r.text); setSents(r.sentences); setSel(Math.max(0, Math.min(r.sentences.length - 1, idx))); })
       .catch((e) => setErr((e as Error).message || "Não deu para abrir o texto."));
+    marksApi.ofText(id).then(setMarks).catch(() => {});
   };
   useEffect(load, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -214,7 +220,10 @@ export function InglesEditar({ id, idx }: { id: number; idx: number }) {
 
   const counts = { aud: sents.filter((x) => x.aud).length, terms: sents.filter((x) => x.terms.length).length, nopt: sents.filter((x) => !x.pt).length };
   const summary = `${n} frases · ${counts.aud} com áudio · ${counts.terms} com termos` + (counts.nopt ? ` · ${counts.nopt} sem tradução` : "");
-  const fl = FILTERS.find((f) => f[0] === filter)![2];
+  const mkOf = (x: EnSentence) => marks[String(x.id)] || NO_MARKS;
+  const nMk = (x: EnSentence) => { const m = mkOf(x); let runs = 0; m.bold.slice().sort((a, b) => a - b).forEach((k, j, arr) => { if (j === 0 || arr[j - 1] !== k - 1) runs++; }); return { b: runs, x: m.ex.length }; };
+  const flOf = (k: Filter) => (k === "des" ? (x: EnSentence) => { const c = nMk(x); return c.b + c.x > 0; } : FILTERS.find((f) => f[0] === k)![2]);
+  const fl = flOf(filter);
   const shown = sents.map((x, i) => ({ x, i })).filter(({ x }) => fl(x));
   const ew = s.en.split(/\s+/).filter(Boolean), pw = s.pt.split(/\s+/).filter(Boolean);
   const isDet = !mob || mv === "det";
@@ -229,7 +238,7 @@ export function InglesEditar({ id, idx }: { id: number; idx: number }) {
               <span className="ex-n">{i + 1}</span>
               <span className="ex-tx"><span className="ex-en" lang="en">{x.en}</span>
                 {x.pt ? <span className="ex-pt">{x.pt}</span> : <span className="ex-pt warn"><Ico d={WARN} s={12} />Sem tradução</span>}</span>
-              <span className="ex-ic">{x.aud && <span className="ex-b" tabIndex={0} aria-label={has(x.times) ? "Tem áudio seu, com as palavras marcadas" : "Tem áudio seu"} data-tip={has(x.times) ? "Tem áudio seu, com as palavras marcadas" : "Tem áudio seu (palavras ainda não conferidas)"}><Ico d={MIC} s={13} /></span>}{x.terms.length > 0 && <span className="ex-b" tabIndex={0} data-tip={`${x.terms.length} ${x.terms.length === 1 ? "palavra ligada" : "palavras ligadas"} à tradução`} aria-label={`${x.terms.length} palavras ligadas`}><Ico d={LINK} s={13} />{x.terms.length}</span>}</span>
+              <span className="ex-ic">{x.aud && <span className="ex-b" tabIndex={0} aria-label={has(x.times) ? "Tem áudio seu, com as palavras marcadas" : "Tem áudio seu"} data-tip={has(x.times) ? "Tem áudio seu, com as palavras marcadas" : "Tem áudio seu (palavras ainda não conferidas)"}><Ico d={MIC} s={13} /></span>}{x.terms.length > 0 && <span className="ex-b" tabIndex={0} data-tip={`${x.terms.length} ${x.terms.length === 1 ? "palavra ligada" : "palavras ligadas"} à tradução`} aria-label={`${x.terms.length} palavras ligadas`}><Ico d={LINK} s={13} />{x.terms.length}</span>}{(() => { const c = nMk(x); return <>{c.b > 0 && <span className="ex-b hdb" tabIndex={0} data-tip={c.b === 1 ? "1 negrito" : c.b + " negritos"} aria-label={c.b + " negritos"}><Ico d={BOLD} s={12} />{c.b}</span>}{c.x > 0 && <span className="ex-b hdx" tabIndex={0} data-tip={c.x === 1 ? "1 expressão" : c.x + " expressões"} aria-label={c.x + " expressões"}><Ico d={HLIC} s={12} />{c.x}</span>}</>; })()}</span>
             </button>
             <span className="ex-mw">
               <button type="button" className="more ex-more" aria-label={`Mais ações da frase ${i + 1}`} aria-haspopup="menu" aria-expanded={menu === i} disabled={busy} onClick={() => setMenu(menu === i ? -1 : i)}>⋯</button>
@@ -291,9 +300,10 @@ export function InglesEditar({ id, idx }: { id: number; idx: number }) {
             <button role="tab" aria-selected={tab === "frase"} className={tab === "frase" ? "on" : ""} disabled={m.running} onClick={() => toTab("frase")}><Ico d={DOC} s={15} /> Frase</button>
             <button role="tab" aria-selected={tab === "termos"} className={tab === "termos" ? "on" : ""} disabled={m.running || audBusy} onClick={() => toTab("termos")}><Ico d={LINK} s={15} /> <span className="lg">Ligar palavras</span><span className="sm">Palavras</span>{!!s.pt && !s.terms.length && <i className="ex-dot" aria-label="falta ligar" />}</button>
             <button role="tab" aria-selected={tab === "audio"} className={tab === "audio" ? "on" : ""} disabled={audBusy} onClick={() => toTab("audio")}><Ico d={MIC} s={15} /> <span className="lg">Palavra no áudio</span><span className="sm">Áudio</span>{!!s.aud && !has(s.times) && <i className="ex-dot" aria-label="falta conferir" />}</button>
+            <button role="tab" aria-selected={tab === "des"} className={tab === "des" ? "on" : ""} disabled={m.running || audBusy} onClick={() => toTab("des")}><Ico d={HLIC} s={15} /> <span className="lg">Destaques</span><span className="sm">Destaques</span>{(() => { const c = nMk(s); return c.b + c.x > 0 ? <span className="ex-tn">{c.b + c.x}</span> : null; })()}</button>
           </div>
-          <div className="ex-why"><p>{WHY[tab]}</p>{tab !== "frase" && <button type="button" className="infob ex-ib" aria-label="Como fica no leitor" aria-expanded={how} onClick={() => setHow(!how)}><Ico d={INFO} s={18} /></button>}</div>
-          {how && tab !== "frase" && <HowItLooks key={tab} kind={tab} />}
+          <div className="ex-why"><p>{WHY[tab]}</p>{tab !== "frase" && tab !== "des" && <button type="button" className="infob ex-ib" aria-label="Como fica no leitor" aria-expanded={how} onClick={() => setHow(!how)}><Ico d={INFO} s={18} /></button>}</div>
+          {how && tab !== "frase" && tab !== "des" && <HowItLooks key={tab} kind={tab} />}
           {tab === "frase" ? (
             <>
               <label className="cm-lbl"><span>Inglês</span><textarea className="field en-ta" rows={2} lang="en" value={en} onChange={(e) => setEn(e.target.value)} onBlur={saveText} /></label>
@@ -303,7 +313,7 @@ export function InglesEditar({ id, idx }: { id: number; idx: number }) {
               </div>
               <p className="mu" style={{ fontSize: 13, margin: 0 }}>Mudar as palavras em inglês desfaz os termos e as marcas do áudio desta frase. As palavras guardadas não mudam.</p>
             </>
-          ) : tab === "termos" ? <TermsPanel m={m} /> : <AudioPanel m={m} onFrase={() => setTab("frase")} />}
+          ) : tab === "termos" ? <TermsPanel m={m} /> : tab === "des" ? <HighlightsPanel s={s} mk={mkOf(s)} onMk={(mm) => setMarks((x) => ({ ...x, [String(s.id)]: mm }))} say={(t) => say(t)} /> : <AudioPanel m={m} onFrase={() => setTab("frase")} />}
         </>
       )}
     </section>
@@ -320,7 +330,7 @@ export function InglesEditar({ id, idx }: { id: number; idx: number }) {
       </div>
       {!(mob && isDet) && (
         <div className="ex-flt" role="group" aria-label="Filtrar frases">
-          {FILTERS.map(([k, label, f]) => <button key={k} type="button" className={"ex-f" + (filter === k ? " on" : "")} aria-pressed={filter === k} onClick={() => setFilter(k)}>{label} <b>{sents.filter(f).length}</b></button>)}
+          {FILTERS.map(([k, label]) => <button key={k} type="button" className={"ex-f" + (filter === k ? " on" : "")} aria-pressed={filter === k} onClick={() => setFilter(k)}>{label} <b>{sents.filter(flOf(k)).length}</b></button>)}
         </div>
       )}
       {mob ? (isDet ? detail : list) : <div className="ex-grid"><div className="ex-col">{list}</div>{detail}</div>}

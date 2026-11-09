@@ -34,3 +34,15 @@ def test_expressao_vai_para_palavras(client, auth):
     sug = client.post(f"/api/en/texts/{tid}/find-expressions", headers=auth).json()
     assert sug and sug[0]["sid"] == sid and sug[0]["a"] == 0 and sug[0]["b"] == 1
     client.delete(f"/api/en/texts/{tid}", headers=auth)
+
+
+def test_corrigir_sentido_da_expressao_atualiza_palavras(client, auth):
+    tid, sid = _text(client, auth)
+    client.post(f"/api/en/sentences/{sid}/expression", json={"a": 1, "b": 3, "meaning": "bolar"}, headers=auth)
+    r = client.patch(f"/api/en/sentences/{sid}/expression", json={"a": 1, "b": 3, "meaning": "bolar, inventar"}, headers=auth).json()
+    assert r["ex"][0]["meaning"] == "bolar, inventar"
+    w = [x for x in client.get("/api/en/words", headers=auth).json() if x["front"] == "came up with"][0]
+    assert w["back"] == "bolar, inventar"
+    assert client.patch(f"/api/en/sentences/{sid}/expression", json={"a": 0, "b": 1, "meaning": "x"}, headers=auth).status_code == 404
+    assert client.patch(f"/api/en/sentences/{sid}/expression", json={"a": 1, "b": 3, "meaning": " "}, headers=auth).status_code == 422
+    client.delete(f"/api/en/texts/{tid}", headers=auth)

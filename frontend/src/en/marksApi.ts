@@ -10,11 +10,12 @@ export const marksApi = {
   ofText: (tid: number) => call<Record<string, SMarks>>(`/en/texts/${tid}/marks`),
   bold: (sid: number, a: number, b: number) => call<SMarks>(`/en/sentences/${sid}/bold`, { method: "POST", body: JSON.stringify({ a, b }) }),
   expr: (sid: number, a: number, b: number, meaning = "") => call<SMarks>(`/en/sentences/${sid}/expression`, { method: "POST", body: JSON.stringify({ a, b, meaning }) }),
+  exprEdit: (sid: number, a: number, b: number, meaning: string) => call<SMarks>(`/en/sentences/${sid}/expression`, { method: "PATCH", body: JSON.stringify({ a, b, meaning }) }),
   exprOff: (sid: number, a: number, b: number) => call<SMarks>(`/en/sentences/${sid}/expression?a=${a}&b=${b}`, { method: "DELETE" }),
   find: (tid: number) => call<ExSug[]>(`/en/texts/${tid}/find-expressions`, { method: "POST" }),
 };
 
-/** Como o Engram revisa as frases: tradução escondida (padrão) ou aberta. A escolha fica guardada neste aparelho. */
+/** Tradução escondida (padrão) ou aberta: decide se tocar na palavra mostra o significado, na leitura e na revisão. Fica guardada neste aparelho. */
 const TKEY = "engram.en.revtr";
 export type TrPref = "hidden" | "open";
 export const trPref = {

@@ -8,7 +8,8 @@ import { Player, usePlayer } from "../en/player";
 import { autoAlign } from "../en/align";
 import { mmss } from "../cards/CardMedia";
 import { cardsApi, NEW_CARD, RATE_LABELS, SCard } from "../en/cardsApi";
-import { ExSug, marksApi, NO_MARKS, SMarks, TrPref } from "../en/marksApi";
+import { ExSug, marksApi, NO_MARKS, SMarks, TrPref, trPref } from "../en/marksApi";
+import { TERM_COLORS } from "../en/MapSentence";
 
 const SPK = "M4 10v4h4l5 4V6L8 10z M16.5 9a4 4 0 0 1 0 6 M19 6.5a7.5 7.5 0 0 1 0 11";
 const BOOKM = "M6 3h12v18l-6-4-6 4z";
@@ -30,7 +31,7 @@ const EYEOFF = "M3 3l18 18 M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 
 const FOLD = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
 /** caixinha cinza em volta de um trecho seguido: começo (s) e fim (e) de cada pedaço */
 const runCls = (set: Set<number>, k: number) => (set.has(k) ? " hl" + (set.has(k - 1) ? "" : " s") + (set.has(k + 1) ? "" : " e") : "");
-type WordPop = { sid: number; word: string; idx: number; data: EnWord | null; err: string; saving: boolean; saved: boolean; wait?: boolean; xBusy?: boolean; xErr?: boolean };
+type WordPop = { sid: number; word: string; idx: number; data: EnWord | null; err: string; saving: boolean; saved: boolean; wait?: boolean; xBusy?: boolean; xErr?: boolean; hid?: boolean };
 const WB = 5; // frases por trecho preparado de uma vez (igual ao servidor)
 type Diff = { t: string; k: "ok" | "bad" | "fix" | "miss" }[];
 
@@ -94,6 +95,11 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
   const [rng, setRng] = useState<Rng | null>(null);
   const [find, setFind] = useState<FindSt | null>(null);
   const [trSel, setTrSel] = useState(false);
+  // Tradução escondida/aberta: decide se tocar na palavra mostra o significado (a frase inteira só no Mostrar tradução). A mesma escolha vale na leitura e na revisão.
+  const [trLocal, setTrLocal] = useState<TrPref>(() => trPref.get() || "hidden");
+  const trMode: TrPref = rv ? rv.tr : trLocal;
+  const setTrMode = (t: TrPref) => { if (rv) rv.setTr(t); else { trPref.set(t); setTrLocal(t); } };
+  const [chg, setChg] = useState(false); // frase já marcada: a pessoa tocou em Trocar
   // palavras do trecho: 1 chamada a cada 10 frases, só quando a pessoa toca numa palavra ou pede a tradução
   const [prepUi, setPrepUi] = useState<{ b: number; st: "load" | "err" } | null>(null);
   const prepRef = useRef<Map<number, Promise<EnSentence[] | null>>>(new Map());
@@ -134,7 +140,7 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
     if (!sents) return;
     const j = Math.max(0, Math.min(n - 1, k));
     pl.stop(); setSpMenu(false); setActTerm(-1);
-    setI(j); setShown(false); setTrFail(null); setTrMenu(false); setEdit(null); setPop(null); setRng(null); setTyped(""); setRes(null); setDone(false);
+    setI(j); setShown(false); setChg(false); setTrFail(null); setTrMenu(false); setEdit(null); setPop(null); setRng(null); setTyped(""); setRes(null); setDone(false);
     if (rv) return; // na revisão não mexe em onde a pessoa parou de ler
     window.clearTimeout(saveRef.current);
     saveRef.current = window.setTimeout(() => { api.enPatch(id, { pos: j }).then((t) => setText(t)).catch(() => {}); }, 400);
@@ -147,12 +153,16 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
   const speak = (_t?: string) => pl.toggle();
 
   const cardOf = (sid?: number): SCard => (sid && cards[String(sid)]) || NEW_CARD;
+  /** frase já marcada (nesta vez, ou antes e ainda não venceu): mostra só "Você marcou · Trocar" no lugar dos 4 botões */
+  const isMarked = (sid?: number) => !!sid && (sess[sid] !== undefined || (!rv && cardOf(sid).last >= 0 && cardOf(sid).back !== "agora" && !!cardOf(sid).back));
   const rateIt = (r: number) => {
     if (!s) return;
     const sid = s.id;
+    const again = isMarked(sid);
     setSess((m) => ({ ...m, [sid]: r }));
     rv?.onRated(sid, r);
     cardsApi.rate(sid, r).then((c) => setCards((m) => ({ ...m, [String(sid)]: c }))).catch((e) => say("Não deu para salvar como foi: " + (e as Error).message));
+    if (again) { setChg(false); say("Nota trocada para " + RATE_LABELS[r] + " · não soma dias"); return; }
     next();
   };
 
@@ -202,8 +212,6 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
       setSents((ss) => ss && ss.map((x) => upd.find((u) => u.id === x.id) || x));
     } catch (e) { setTrFail(toFail(e)); } finally { setTrBusy(false); }
   };
-  // revisão com a tradução aberta: ela já aparece junto com a frase
-  useEffect(() => { if (rv && rv.tr === "open" && s && tab === "ler" && !shown) showTr(); }, [s?.id, rv?.tr]); // eslint-disable-line react-hooks/exhaustive-deps
   const retranslate = async () => {
     if (!s) return;
     setTrMenu(false); setTrBusy(true); setTrFail(null);
@@ -218,6 +226,12 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
   const openWord = async (word: string, idx = -1) => {
     if (!s) return;
     if (pop && (idx >= 0 ? pop.idx === idx : pop.word.toLowerCase() === word.toLowerCase())) { setPop(null); return; }
+    startWord(word, idx);
+  };
+  const startWord = async (word: string, idx = -1) => {
+    if (!s) return;
+    // Tradução escondida: o significado só aparece depois do Mostrar tradução (e não gasta IA antes disso)
+    if (tab === "ler" && trMode === "hidden" && !shown) { setPop({ sid: s.id, word, idx, data: null, err: "", saving: false, saved: false, hid: true }); return; }
     tapped.current = true;
     const p: WordPop = { sid: s.id, word, idx, data: null, err: "", saving: false, saved: false };
     setPop(p);
@@ -233,6 +247,8 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
       setPop((x) => (x && x.word === word ? { ...x, data: d, saved: d.saved } : x));
     } catch (e) { setPop((x) => (x && x.word === word ? { ...x, err: toFail(e).msg || (e as Error).message } : x)); }
   };
+  // a pessoa abriu a tradução com uma palavra escondida aberta: agora mostra o significado
+  useEffect(() => { if (shown && pop?.hid) startWord(pop.word, pop.idx); }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
   const explain = async () => {
     if (!pop) return;
     const w = pop.word;
@@ -277,7 +293,7 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
       else if (e.key === "ArrowLeft") { e.preventDefault(); moveTo(i - 1); }
       else if (e.key === " ") { e.preventDefault(); speak(s.en); }
       else if ((e.key === "t" || e.key === "T") && tab === "ler") { e.preventDefault(); if (shown) setShown(false); else showTr(); }
-      else if (srsOn && shown && tab === "ler" && ["1", "2", "3", "4"].includes(e.key)) { e.preventDefault(); rateIt(Number(e.key) - 1); }
+      else if (srsOn && shown && tab === "ler" && (!isMarked(s.id) || chg) && ["1", "2", "3", "4"].includes(e.key)) { e.preventDefault(); rateIt(Number(e.key) - 1); }
       else if (e.key === "Escape") { setPop(null); setRng(null); setTrMenu(false); setSpMenu(false); setTrSel(false); }
     };
     window.addEventListener("keydown", f);
@@ -309,7 +325,7 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
     if (rng.a === rng.b) { say("Uma expressão tem pelo menos duas palavras: toque em outra palavra para pegar o trecho"); return; }
     const sid = s.id, r0 = rng;
     setRng({ ...r0, busy: true, err: "" });
-    try { const m = await marksApi.expr(sid, r0.a, r0.b); setMk(sid, m); setRng({ a: r0.a, b: r0.b }); if (!shown) showTr(); say("Expressão salva em Palavras, com esta frase de exemplo"); }
+    try { const m = await marksApi.expr(sid, r0.a, r0.b); setMk(sid, m); setRng({ a: r0.a, b: r0.b }); say("Expressão salva em Palavras, com esta frase de exemplo"); }
     catch (e) { setRng({ ...r0, busy: false, err: toFail(e).msg || (e as Error).message }); }
   };
   const unmarkEx = async (a: number, b: number) => {
@@ -402,6 +418,10 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
   // o que está em destaque agora (caixinha cinza): o trecho escolhido, a palavra aberta ou o par do mapeamento
   const hlEn = new Set<number>(rng ? Array.from({ length: rng.b - rng.a + 1 }, (_, k) => rng.a + k) : actTerm >= 0 && s.terms[actTerm] ? s.terms[actTerm].e : pop && pop.idx >= 0 ? [pop.idx] : []);
   const hlPt = new Set<number>(s.terms.filter((t) => t.e.some((k) => hlEn.has(k))).flatMap((t) => t.p));
+  // o destaque é exatamente um par do Ligar palavras? acende na cor dele (no inglês e no português); senão fica cinza
+  const hlTerms = s.terms.map((t, k) => (t.e.some((x) => hlEn.has(x)) ? k : -1)).filter((k) => k >= 0);
+  const hlOne = hlTerms.length === 1 && s.terms[hlTerms[0]].e.every((x) => hlEn.has(x)) && Array.from(hlEn).every((x) => s.terms[hlTerms[0]].e.includes(x)) ? hlTerms[0] : -1;
+  const pcCls = (on: boolean) => (on && hlOne >= 0 ? " pc m" + (hlOne % TERM_COLORS + 1) : "");
   const ptBold = new Set<number>(s.terms.filter((t) => t.e.some((k) => bold.has(k))).flatMap((t) => t.p));
   const ptEx = new Set<number>(trVisible ? s.terms.filter((t) => t.e.some((k) => !!exAt(k))).flatMap((t) => t.p) : []);
   const tapPt = (j: number) => {
@@ -453,7 +473,7 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
         {rv && <span className="en-src"><Ico d={FOLD} s={13} />{text.title} · frase {s.idx + 1}</span>}
         <div className="en-sent" lang="en">
           {tokens.map((t, k) => {
-            const cls = "ew" + (bold.has(k) ? " eb" : "") + (exAt(k) ? " ex" : "") + runCls(hlEn, k)
+            const cls = "ew" + (bold.has(k) ? " eb" : "") + (exAt(k) ? " ex" : "") + runCls(hlEn, k) + pcCls(hlEn.has(k))
               + (pl.on && pl.word >= 0 ? (k < pl.word ? " said" : k === pl.word ? " cur" : "") : "");
             return <span key={k}>{k > 0 ? " " : ""}{t.a}<span className={cls} role="button" tabIndex={0} onClick={() => tapWord(k, t.w)} onKeyDown={(e) => { if (e.key === "Enter") tapWord(k, t.w); }}>{t.w}</span>{t.b}</span>;
           })}
@@ -463,7 +483,9 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
             <div className="wph"><b className="wword" lang="en">{pop.data?.word || pop.word}</b>{pl.own && pop.idx >= 0
               ? <button type="button" className="spk en-spk" aria-label="Ouvir a palavra no seu áudio" title="Ouvir no seu áudio" onClick={(e) => { e.stopPropagation(); pl.playSpan(pop.idx); }}><Ico d={SPK} s={15} /></button>
               : <SpeakEn text={pop.data?.word || pop.word} small label="Ouvir a palavra" />}<span style={{ flex: 1 }} /><button type="button" className="tb" aria-label="Fechar" onClick={() => setPop(null)}><Ico d={IC.x} s={14} /></button></div>
-            {pop.err ? (
+            {pop.hid ? (
+              <p className="mu wm-hid">Significado escondido. Ele aparece quando você toca em Mostrar tradução.</p>
+            ) : pop.err ? (
               <div className="en-er" role="alert" style={{ padding: "8px 10px" }}><Ico d={BAD} s={16} /><div>{pop.err}</div><button className="btn2" onClick={() => { const w = pop.word, k = pop.idx; setPop(null); window.setTimeout(() => openWord(w, k), 0); }}>Tentar de novo</button></div>
             ) : !pop.data ? (
               <p className="en-ld mu"><span className="spin" style={{ display: "inline-flex" }}><Ico d={SPIN} s={16} /></span>{pop.wait ? "Quase pronto, preparando o trecho..." : "Buscando o significado..."}</p>
@@ -496,6 +518,7 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
             <div className="wph"><b className="wword" lang="en">{rngEx ? rngEx.text : rngText}</b>{rngEx && <span className="xw-chip">expressão</span>}<span style={{ flex: 1 }} /><button type="button" className="tb" aria-label="Fechar" onClick={() => setRng(null)}><Ico d={IC.x} s={14} /></button></div>
             {rng.busy ? <p className="en-ld mu"><span className="spin" style={{ display: "inline-flex" }}><Ico d={SPIN} s={16} /></span>Buscando o sentido da expressão...</p>
               : rng.err ? <div className="en-er" role="alert" style={{ padding: "8px 10px" }}><Ico d={BAD} s={16} /><div>{rng.err}</div><button className="btn2" onClick={markEx}>Tentar de novo</button></div>
+              : rngEx && trMode === "hidden" && !shown ? <p className="mu wm-hid">Significado escondido. Ele aparece quando você toca em Mostrar tradução.</p>
               : rngEx ? <><p className="wm">{rngEx.meaning}</p><p className="mu xw-hint"><Ico d={BOOKM} s={13} />Está nas suas Palavras, com esta frase de exemplo.</p></>
               : <p className="mu xw-hint">Trecho escolhido. Marque como expressão se ele tiver um sentido próprio, como <i>come up with</i>.</p>}
             {!rng.busy && (
@@ -526,7 +549,7 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
             <div className="en-trb">
               <p className="en-tr">{s.pt.split(/\s+/).filter(Boolean).map((w, j) => {
                 const ptSet = new Set(Array.from(hlPt));
-                return <span key={j}>{j > 0 ? " " : ""}<span className={"pw" + (ptBold.has(j) ? " eb" : "") + (ptEx.has(j) ? " ex" : "") + runCls(ptSet, j)} role="button" tabIndex={0} onClick={() => tapPt(j)} onKeyDown={(e) => { if (e.key === "Enter") tapPt(j); }}>{w}</span></span>;
+                return <span key={j}>{j > 0 ? " " : ""}<span className={"pw" + (ptBold.has(j) ? " eb" : "") + (ptEx.has(j) ? " ex" : "") + runCls(ptSet, j) + pcCls(ptSet.has(j))} role="button" tabIndex={0} onClick={() => tapPt(j)} onKeyDown={(e) => { if (e.key === "Enter") tapPt(j); }}>{w}</span></span>;
               })}</p>
               {trVisible && mk.ex.length > 0 && <div className="xe-l">{mk.ex.map((e) => <button key={e.a + "-" + e.b} type="button" className={"xe" + (rng && rng.a === e.a && rng.b === e.b ? " on" : "")} onClick={() => { setPop(null); setActTerm(-1); setRng({ a: e.a, b: e.b }); }}><span className="xe-k">EXPRESSÃO</span><b>{e.text}</b><span className="mu">{e.meaning}</span></button>)}</div>}
               <div className="en-trm">
@@ -543,7 +566,7 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
               </div>
             </div>
           ) : null}
-          {srsOn && shown && cardOf(s.id).last >= 0 && <p className="en-was"><Ico d={CHECK} s={13} />Você marcou <b>{RATE_LABELS[cardOf(s.id).last]}</b> · {cardOf(s.id).back === "agora" ? "já está na revisão de hoje" : "volta em " + cardOf(s.id).back}</p>}
+          {srsOn && isMarked(s.id) && !chg && <p className="en-was"><Ico d={CHECK} s={13} /><span>Você marcou <b className={"r" + (sess[s.id] ?? cardOf(s.id).last)}>{RATE_LABELS[sess[s.id] ?? cardOf(s.id).last]}</b> · {cardOf(s.id).back === "agora" ? "já está na revisão de hoje" : "volta em " + (cardOf(s.id).back || cardOf(s.id).intervals[String(sess[s.id])])}</span><button type="button" className="lk en-chg" onClick={() => { setChg(true); if (!shown) showTr(); }}>Trocar</button></p>}
         </div>
       </div>
     );
@@ -596,18 +619,19 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
           <button role="tab" aria-selected={tab === "ouvir"} className={tab === "ouvir" ? "on" : ""} onClick={() => { setTab("ouvir"); setPop(null); setRng(null); setShown(false); pl.stop(); }}>Ouvir e escrever</button>
         </div>}
         <div className="row xr-top" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}>
-          {rv ? <span className="mono">FRASE {rv.pos + i + 1} DE {rv.total}</span> : <span />}
-          {rv ? (
+          <span className="mono">{rv ? `FRASE ${rv.pos + i + 1} DE ${rv.total}` : `FRASE ${i + 1} DE ${n}`}</span>
+          {tab === "ler" && (
             <span className="xr-tw">
-              <button type="button" className="xr-tb" aria-haspopup="menu" aria-expanded={trSel} onClick={() => setTrSel(!trSel)}><Ico d={rv.tr === "open" ? EYE : EYEOFF} s={14} />Tradução: <b>{rv.tr === "open" ? "aberta" : "escondida"}</b><Ico d="M6 9l6 6 6-6" s={13} /></button>
+              <button type="button" className="xr-tb" aria-haspopup="menu" aria-expanded={trSel} onClick={() => setTrSel(!trSel)}><Ico d={trMode === "open" ? EYE : EYEOFF} s={14} />Tradução: <b>{trMode === "open" ? "aberta" : "escondida"}</b><Ico d="M6 9l6 6 6-6" s={13} /></button>
               {trSel && (
-                <div className="menu xr-menu" role="menu" aria-label="Tradução na revisão">
-                  <button role="menuitemradio" aria-checked={rv.tr === "hidden"} className={rv.tr === "hidden" ? "on" : ""} onClick={() => { rv.setTr("hidden"); setTrSel(false); setShown(false); say("Tradução escondida nas próximas revisões"); }}><Ico d={EYEOFF} s={15} /><span><b>Escondida</b><small>Tente entender antes de ver</small></span></button>
-                  <button role="menuitemradio" aria-checked={rv.tr === "open"} className={rv.tr === "open" ? "on" : ""} onClick={() => { rv.setTr("open"); setTrSel(false); say("Tradução aberta nas próximas revisões"); }}><Ico d={EYE} s={15} /><span><b>Aberta</b><small>Já aparece junto com a frase</small></span></button>
+                <div className="menu xr-menu" role="menu" aria-label="Tradução">
+                  <button role="menuitemradio" aria-checked={trMode === "hidden"} className={trMode === "hidden" ? "on" : ""} onClick={() => { setTrMode("hidden"); setTrSel(false); if (!shown) setPop(null); say("Palavras sem significado ao tocar"); }}><Ico d={EYEOFF} s={15} /><span><b>Escondida</b><small>Tocar na palavra não mostra o significado</small></span></button>
+                  <button role="menuitemradio" aria-checked={trMode === "open"} className={trMode === "open" ? "on" : ""} onClick={() => { setTrMode("open"); setTrSel(false); if (pop?.hid) startWord(pop.word, pop.idx); say("Palavras com significado ao tocar"); }}><Ico d={EYE} s={15} /><span><b>Aberta</b><small>Tocar na palavra mostra o significado</small></span></button>
+                  <p className="xr-mnote">A frase inteira só aparece traduzida no Mostrar tradução. Vale na leitura e na revisão.</p>
                 </div>
               )}
             </span>
-          ) : <span className="mono">FRASE {i + 1} DE {n}</span>}
+          )}
         </div>
         {(() => { const v = rv ? Math.round(((rv.pos + i + (shown ? 1 : 0)) / Math.max(1, rv.total)) * 100) : pct; return <div className="progress" role="progressbar" aria-valuenow={v} aria-valuemin={0} aria-valuemax={100}><i style={{ width: v + "%" }} /></div>; })()}
         {card}
@@ -616,6 +640,11 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
             <button className="btn2" aria-label="Frase anterior" disabled={i === 0} onClick={() => moveTo(i - 1)}><Ico d={IC.chL} s={18} /><span className="lb">Anterior</span></button>
             <button className="btn en-showtr" onClick={showTr}>Mostrar tradução</button>
           </div>
+        ) : isMarked(s.id) && !chg ? (
+          <div className="en-nav">
+            <button className="btn2" aria-label="Frase anterior" disabled={i === 0} onClick={() => moveTo(i - 1)}><Ico d={IC.chL} s={18} /><span className="lb">Anterior</span></button>
+            <button className="btn en-showtr" onClick={next}>{i >= n - 1 ? (rv ? "Continuar" : "Terminar texto") : "Próxima frase"}</button>
+          </div>
         ) : (
           <>
             <div className="rate">
@@ -623,7 +652,7 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
             </div>
             <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}>
               <button className="lk en-prv" disabled={i === 0} onClick={() => moveTo(i - 1)}><Ico d={IC.chL} s={14} />Anterior</button>
-              <span className="mu en-q">Como foi entender esta frase?</span>
+              {chg && isMarked(s.id) ? <button className="lk en-keep" onClick={() => setChg(false)}>Manter {RATE_LABELS[sess[s.id] ?? cardOf(s.id).last]}</button> : <span className="mu en-q">Como foi entender esta frase?</span>}
             </div>
           </>
         ))}
@@ -633,7 +662,7 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
             <button className="btn" aria-label={i >= n - 1 ? "Concluir o texto" : "Próxima frase"} onClick={next}><span className="lb">{i >= n - 1 ? "Concluir" : "Próxima"}</span><Ico d={IC.chR} s={18} /></button>
           </div>
         )}
-        {!done && <p className="mu en-hint">{tab === "ler" ? "Toque numa palavra (no inglês ou no português) para ver o significado, deixar em negrito ou marcar como expressão. Atalhos: ← → mudam a frase, espaço ouve, T mostra a tradução" + (srsOn ? ", 1 2 3 4 dizem como foi." : ".") : "Atalhos: espaço ouve de novo, Enter confere. Pontuação e maiúsculas não contam."}</p>}
+        {!done && <p className="mu en-hint">{tab === "ler" ? "Toque numa palavra (no inglês ou no português) para ver o significado, deixar em negrito ou marcar como expressão." : "Atalhos: espaço ouve de novo, Enter confere. Pontuação e maiúsculas não contam."}</p>}
       </div>
       {del && (
         <Confirm title="Tirar este texto do Inglês?" cta="Tirar do Inglês" note="Não dá para desfazer."
