@@ -46,11 +46,16 @@ export function useMapper(s: EnSentence) {
   const stopAt = useRef<number | null>(null);
   const timesRef = useRef(times); timesRef.current = times;
 
-  // a frase foi salva com texto novo: o mapeamento recomeça a partir dela
-  useEffect(() => {
+  // outra frase (ou a frase foi salva com texto novo): o mapeamento recomeça a partir dela.
+  // Feito já na renderização, e não num efeito depois: senão, por um instante, os termos da frase
+  // anterior apontavam para palavras que não existem na nova e a tela caía (ficava toda preta).
+  const key = s.id + "\u0001" + s.en + "\u0001" + s.pt + "\u0001" + (s.aud || "");
+  const [lastKey, setLastKey] = useState(key);
+  if (lastKey !== key) {
+    setLastKey(key);
     setTerms(s.terms || []); setTimes(s.times || []); setSelE([]); setSelP([]); setCur(-1); setAdj(-1);
     setSrc(has(s.times) ? "salvo" : null); setAFail(""); setIaFail(null);
-  }, [s.id, s.en, s.pt, s.aud]); // eslint-disable-line react-hooks/exhaustive-deps
+  }
 
   const colorE = (i: number) => terms.findIndex((t) => t.e.includes(i));
   const colorP = (j: number) => terms.findIndex((t) => t.p.includes(j));
