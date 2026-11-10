@@ -9,13 +9,14 @@ export const HLIC = "M9 11l-6 6v3h3l6-6 M14 6l4 4 M12.5 7.5l4 4-7 7-4-4z";
 const LINK = "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1";
 const BOOKM = "M6 3h12v18l-6-4-6 4z";
 const SPIN = "M12 3a9 9 0 1 0 9 9";
+const SPARK = "M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z";
 const BAD = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 8v5 M12 16v.01";
 
 const clean = (w: string) => w.replace(/^[^A-Za-zÀ-ÿ0-9']+|[^A-Za-zÀ-ÿ0-9']+$/g, "");
 type Sel = { a: number; b: number };
 
 /** Aba Destaques do Editar texto: o que a pessoa marcou nesta frase (negrito e expressões), para marcar, desmarcar e corrigir. */
-export function HighlightsPanel({ s, mk, onMk, say }: { s: EnSentence; mk: SMarks; onMk: (m: SMarks) => void; say: (msg: string) => void }) {
+export function HighlightsPanel({ s, mk, onMk, say, onFind }: { s: EnSentence; mk: SMarks; onMk: (m: SMarks) => void; say: (msg: string) => void; onFind: () => void }) {
   const [sel, setSel] = useState<Sel | null>(null);
   const [busy, setBusy] = useState<{ txt: string; a: number; b: number } | null>(null);
   const [err, setErr] = useState<{ msg: string; a: number; b: number } | null>(null);
@@ -83,7 +84,7 @@ export function HighlightsPanel({ s, mk, onMk, say }: { s: EnSentence; mk: SMark
 
   return (
     <div className="hd">
-      <p className="mono hd-lbl">INGLÊS</p>
+      <div className="row hd-top"><p className="mono hd-lbl">INGLÊS</p><button type="button" className="btn2 hd-find" onClick={onFind} title="A IA sugere expressões no texto todo e você confirma cada uma · usa o limite da IA"><Ico d={SPARK} s={14} />Achar expressões com IA</button></div>
       <div className="hd-chips" lang="en">
         {W.map((w, k) => (
           <button key={k} type="button" className={"hd-chip" + (bold.has(k) ? " b" : "") + (exOf(k) ? " x" : "") + (sel && k >= sel.a && k <= sel.b ? " sel" : "")} aria-pressed={!!sel && k >= sel.a && k <= sel.b} onClick={() => tap(k)}>{w}</button>

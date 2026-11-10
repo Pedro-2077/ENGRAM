@@ -6,6 +6,7 @@ import { AudioField } from "../cards/AudioField";
 import { AudioPanel, SuggestConfirm, TermsPanel, useMapper } from "../en/MapSentence";
 import { BOLD, HighlightsPanel, HLIC } from "../en/Highlights";
 import { marksApi, NO_MARKS, SMarks } from "../en/marksApi";
+import { FindDlg, FindSt } from "./InglesTexto";
 
 const DOC = "M5 6h14 M5 11h14 M5 16h9";
 const LINK = "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1";
@@ -67,7 +68,7 @@ function useMq(q: string) {
 }
 
 /** Editar texto: todas as frases numa tela. À esquerda a lista, à direita a frase escolhida (no celular, lista e depois a frase). Salva sozinho. */
-export function InglesEditar({ id, idx }: { id: number; idx: number }) {
+export function InglesEditar({ id, idx, des }: { id: number; idx: number; des?: boolean }) {
   const mob = useMq("(max-width: 600px)");
   const [text, setText] = useState<EnText | null>(null);
   const [sents, setSents] = useState<EnSentence[] | null>(null);
@@ -75,8 +76,9 @@ export function InglesEditar({ id, idx }: { id: number; idx: number }) {
   const [sel, setSel] = useState(idx);
   const [mv, setMv] = useState<"list" | "det">("det");
   const [filter, setFilter] = useState<Filter>("all");
-  const [tab, setTab] = useState<"frase" | "termos" | "audio" | "des">("frase");
+  const [tab, setTab] = useState<"frase" | "termos" | "audio" | "des">(des ? "des" : "frase");
   const [marks, setMarks] = useState<Record<string, SMarks>>({});
+  const [find, setFind] = useState<FindSt | null>(null);
   const [en, setEn] = useState("");
   const [pt, setPt] = useState("");
   const [audBusy, setAudBusy] = useState(false);
@@ -313,7 +315,7 @@ export function InglesEditar({ id, idx }: { id: number; idx: number }) {
               </div>
               <p className="mu" style={{ fontSize: 13, margin: 0 }}>Mudar as palavras em inglês desfaz os termos e as marcas do áudio desta frase. As palavras guardadas não mudam.</p>
             </>
-          ) : tab === "termos" ? <TermsPanel m={m} /> : tab === "des" ? <HighlightsPanel s={s} mk={mkOf(s)} onMk={(mm) => setMarks((x) => ({ ...x, [String(s.id)]: mm }))} say={(t) => say(t)} /> : <AudioPanel m={m} onFrase={() => setTab("frase")} />}
+          ) : tab === "termos" ? <TermsPanel m={m} /> : tab === "des" ? <HighlightsPanel s={s} mk={mkOf(s)} onMk={(mm) => setMarks((x) => ({ ...x, [String(s.id)]: mm }))} say={(t) => say(t)} onFind={() => setFind({ st: "ask", sugs: [], res: {} })} /> : <AudioPanel m={m} onFrase={() => setTab("frase")} />}
         </>
       )}
     </section>
@@ -343,6 +345,7 @@ export function InglesEditar({ id, idx }: { id: number; idx: number }) {
       )}
       <SuggestConfirm m={m} />
       {toast && <div className="ex-toast" role="status"><span>{toast.msg}</span>{toast.undo && <button type="button" className="lk" onClick={undo}>Desfazer</button>}</div>}
+      {find && sents && <FindDlg f={find} setF={setFind} tid={id} sents={sents} onMarked={(sid, mm) => setMarks((x) => ({ ...x, [String(sid)]: mm }))} />}
     </div>
   );
 }

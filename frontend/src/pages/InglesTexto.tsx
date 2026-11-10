@@ -24,13 +24,9 @@ const RKEY = "engram.en.rate";
 export type RevCtx = { ids: number[]; pos: number; total: number; title: string; tr: TrPref; setTr: (t: TrPref) => void; onRated: (sid: number, r: number) => void; onEnd: () => void; onBack: () => void };
 type Rng = { a: number; b: number; busy?: boolean; err?: string };
 type FindSt = { st: "ask" | "load" | "list" | "err"; sugs: ExSug[]; res: Record<string, "y" | "n" | "busy">; err?: string };
-const BOLD = "M7 5h6a3.5 3.5 0 0 1 0 7H7z M7 12h7a3.5 3.5 0 0 1 0 7H7z";
-const LINK = "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1";
 const EYE = "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z";
 const EYEOFF = "M3 3l18 18 M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2 M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6";
 const FOLD = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
-/** caixinha cinza em volta de um trecho seguido: começo (s) e fim (e) de cada pedaço */
-const runCls = (set: Set<number>, k: number) => (set.has(k) ? " hl" + (set.has(k - 1) ? "" : " s") + (set.has(k + 1) ? "" : " e") : "");
 type WordPop = { sid: number; word: string; idx: number; data: EnWord | null; err: string; saving: boolean; saved: boolean; wait?: boolean; xBusy?: boolean; xErr?: boolean; hid?: boolean };
 const WB = 5; // frases por trecho preparado de uma vez (igual ao servidor)
 type Diff = { t: string; k: "ok" | "bad" | "fix" | "miss" }[];
@@ -80,7 +76,7 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
   const [pop, setPop] = useState<WordPop | null>(null);
   const [rate, setRate] = useState<number>(() => { try { return Number(localStorage.getItem(RKEY)) || 1; } catch { return 1; } });
   const [spMenu, setSpMenu] = useState(false);
-  const [actTerm, setActTerm] = useState(-1);
+  const [, setActTerm] = useState(-1);
   const [typed, setTyped] = useState("");
   const [res, setRes] = useState<ReturnType<typeof compare> | null>(null);
   const [done, setDone] = useState(false);
@@ -93,7 +89,6 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
   // marcas: negrito (roxo, sempre aparece) e expressões (verde-água, só com a tradução aberta)
   const [marks, setMarks] = useState<Record<string, SMarks>>({});
   const [rng, setRng] = useState<Rng | null>(null);
-  const [find, setFind] = useState<FindSt | null>(null);
   const [trSel, setTrSel] = useState(false);
   // Tradução escondida/aberta: decide se tocar na palavra mostra o significado (a frase inteira só no Mostrar tradução). A mesma escolha vale na leitura e na revisão.
   const [trLocal, setTrLocal] = useState<TrPref>(() => trPref.get() || "hidden");
@@ -285,7 +280,7 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
 
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
-      if (!s || done || del || find) return;
+      if (!s || done || del) return;
       const el = e.target as HTMLElement;
       if (el && (["INPUT", "TEXTAREA"].includes(el.tagName) || el.isContentEditable)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -312,35 +307,13 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
   const mk = (s && marks[String(s.id)]) || NO_MARKS;
   const bold = new Set(mk.bold);
   const trVisible = shown && !!s?.pt;
-  const exAt = (k: number) => (trVisible ? mk.ex.find((e) => k >= e.a && k <= e.b) : undefined);
-  const setMk = (sid: number, m: SMarks) => setMarks((x) => ({ ...x, [String(sid)]: m }));
-  const toggleBold = async (a: number, b: number) => {
-    if (!s) return;
-    const sid = s.id;
-    try { const m = await marksApi.bold(sid, a, b); setMk(sid, m); const on = m.bold.includes(a); say(on ? "Em negrito no inglês e no português" : "Negrito tirado"); }
-    catch (e) { say("Não deu para marcar: " + (e as Error).message); }
-  };
-  const markEx = async () => {
-    if (!s || !rng) return;
-    if (rng.a === rng.b) { say("Uma expressão tem pelo menos duas palavras: toque em outra palavra para pegar o trecho"); return; }
-    const sid = s.id, r0 = rng;
-    setRng({ ...r0, busy: true, err: "" });
-    try { const m = await marksApi.expr(sid, r0.a, r0.b); setMk(sid, m); setRng({ a: r0.a, b: r0.b }); say("Expressão salva em Palavras, com esta frase de exemplo"); }
-    catch (e) { setRng({ ...r0, busy: false, err: toFail(e).msg || (e as Error).message }); }
-  };
-  const unmarkEx = async (a: number, b: number) => {
-    if (!s) return;
-    const sid = s.id;
-    try { setMk(sid, await marksApi.exprOff(sid, a, b)); setRng(null); say("Expressão desmarcada"); } catch (e) { say("Não deu para desmarcar: " + (e as Error).message); }
-  };
+  // expressão aparece sempre (verde-água negrito); o sentido dela segue a escolha Tradução escondida/aberta
+  const exAt = (k: number) => mk.ex.find((e) => k >= e.a && k <= e.b);
+  const meaningOk = !(trMode === "hidden" && !shown);
   const tapWord = (i: number, w: string) => {
-    // tocou numa expressão (com a tradução aberta): pega o trecho todo
+    // tocou numa expressão: abre a expressão inteira (negrito e expressão se marcam no lápis)
     const ex = tab === "ler" ? exAt(i) : undefined;
     if (ex) { pl.playWord(ex.a); setPop(null); setActTerm(-1); setRng({ a: ex.a, b: ex.b }); return; }
-    // já tem uma palavra aberta e tocou em outra: pega o trecho entre as duas (para negrito ou expressão)
-    if (tab === "ler" && pop && pop.idx >= 0 && pop.idx !== i && !rng) {
-      setRng({ a: Math.min(pop.idx, i), b: Math.max(pop.idx, i) }); setPop(null); setActTerm(-1); return;
-    }
     if (rng) { setRng(null); }
     const playing = pl.on;
     pl.playWord(i); // o áudio começa dessa palavra e continua até o fim
@@ -374,19 +347,17 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
   const tag = s.pt_src === "ia" ? <span className="badge" title="Traduzido pela IA">IA</span> : s.pt ? <span className="badge ok" title={s.pt_src === "voce" ? "Tradução editada por você" : "Tradução que veio no texto"}>Do texto</span> : null;
 
   const home = text.collection_id ? `/ingles/colecao/${text.collection_id}` : "/ingles"; // volta para onde a pessoa veio: a coleção do texto ou o Inglês
-  const findItem = { label: "Achar expressões neste texto", sub: "a IA sugere, você confirma · usa o limite da IA", onClick: () => { pl.stop(); setFind({ st: "ask", sugs: [], res: {} }); } };
   const header = (
     <div className="cm-top">
       <div className="row" style={{ gap: 4, flexWrap: "nowrap", minWidth: 0 }}>
         <button className="more" aria-label={rv ? "Sair da revisão" : text.collection_id ? "Voltar para a coleção" : "Voltar para Inglês"} onClick={() => { pl.stop(); if (rv) rv.onBack(); else go(home); }}><Ico d={IC.back} s={20} /></button>
         <h1 className="en-h1">{rv ? rv.title : text.title}</h1>
       </div>
-      <Dots label="Mais ações do texto" items={rv ? [findItem] : [
+      {!rv && <Dots label="Mais ações do texto" items={[
         { label: "Editar texto", sub: "ver e corrigir todas as frases", onClick: () => { pl.stop(); go(`/ingles/texto/${id}/editar/${i}`); } },
         { label: "Voltar ao começo", onClick: () => moveTo(0) },
-        findItem,
         { label: "Tirar do Inglês...", danger: true, onClick: () => setDel(true) },
-      ]} />
+      ]} />}
     </div>
   );
   const speed = (
@@ -415,13 +386,6 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
     </>
   );
 
-  // o que está em destaque agora (caixinha cinza): o trecho escolhido, a palavra aberta ou o par do mapeamento
-  const hlEn = new Set<number>(rng ? Array.from({ length: rng.b - rng.a + 1 }, (_, k) => rng.a + k) : actTerm >= 0 && s.terms[actTerm] ? s.terms[actTerm].e : pop && pop.idx >= 0 ? [pop.idx] : []);
-  const hlPt = new Set<number>(s.terms.filter((t) => t.e.some((k) => hlEn.has(k))).flatMap((t) => t.p));
-  // o destaque é exatamente um par do Ligar palavras? acende na cor dele (no inglês e no português); senão fica cinza
-  const hlTerms = s.terms.map((t, k) => (t.e.some((x) => hlEn.has(x)) ? k : -1)).filter((k) => k >= 0);
-  const hlOne = hlTerms.length === 1 && s.terms[hlTerms[0]].e.every((x) => hlEn.has(x)) && Array.from(hlEn).every((x) => s.terms[hlTerms[0]].e.includes(x)) ? hlTerms[0] : -1;
-  const pcCls = (on: boolean) => (on && hlOne >= 0 ? " pc m" + (hlOne % TERM_COLORS + 1) : "");
   const ptBold = new Set<number>(s.terms.filter((t) => t.e.some((k) => bold.has(k))).flatMap((t) => t.p));
   const ptEx = new Set<number>(trVisible ? s.terms.filter((t) => t.e.some((k) => !!exAt(k))).flatMap((t) => t.p) : []);
   const tapPt = (j: number) => {
@@ -434,7 +398,19 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
   };
   const rngText = rng ? tokens.slice(rng.a, rng.b + 1).map((t) => t.w).join(" ") : "";
   const rngEx = rng ? mk.ex.find((e) => e.a === rng.a && e.b === rng.b) : undefined;
-  const rngBold = rng ? Array.from({ length: rng.b - rng.a + 1 }, (_, k) => rng.a + k).every((k) => bold.has(k)) : false;
+
+  // linha do par do Ligar palavras dentro da caixinha: ● came up with ↔ bolou (a bolinha na cor do par)
+  const ptw = (s.pt || "").split(/\s+/).filter(Boolean);
+  const clean = (w: string) => w.replace(/^[^A-Za-zÀ-ÿ0-9']+|[^A-Za-zÀ-ÿ0-9']+$/g, "");
+  const pairLine = (ti: number) => {
+    if (ti < 0 || !meaningOk) return null;
+    const t = s.terms[ti];
+    const en = t.e.slice().sort((a, b) => a - b).map((k) => clean(tokens[k]?.w || "")).join(" ");
+    const pt = t.p.slice().sort((a, b) => a - b).map((j) => clean(ptw[j] || "")).filter(Boolean).join(" ");
+    if (!pt) return null;
+    return <p className={"xw-pair m" + (ti % TERM_COLORS + 1)}><i aria-hidden="true" /><b lang="en">{en}</b><span className="mu">↔ {pt}</span></p>;
+  };
+  const editLink = <button type="button" className="lk xw-edit" onClick={() => { pl.stop(); setPop(null); setRng(null); go(`/ingles/texto/${id}/editar/${i}/destaques`); }}><Ico d={IC.ed} s={13} />Negrito e expressões ficam no lápis</button>;
 
   let card;
   const sessVals = Object.values(sess);
@@ -473,9 +449,10 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
         {rv && <span className="en-src"><Ico d={FOLD} s={13} />{text.title} · frase {s.idx + 1}</span>}
         <div className="en-sent" lang="en">
           {tokens.map((t, k) => {
-            const cls = "ew" + (bold.has(k) ? " eb" : "") + (exAt(k) ? " ex" : "") + runCls(hlEn, k) + pcCls(hlEn.has(k))
+            const xk = exAt(k);
+            const cls = "ew" + (bold.has(k) ? " eb" : "") + (xk ? " ex" : "")
               + (pl.on && pl.word >= 0 ? (k < pl.word ? " said" : k === pl.word ? " cur" : "") : "");
-            return <span key={k}>{k > 0 ? " " : ""}{t.a}<span className={cls} role="button" tabIndex={0} onClick={() => tapWord(k, t.w)} onKeyDown={(e) => { if (e.key === "Enter") tapWord(k, t.w); }}>{t.w}</span>{t.b}</span>;
+            return <span key={k}>{k > 0 ? " " : ""}{t.a}<span className={cls} data-tip={xk ? "EXPRESSÃO" + (meaningOk ? " · " + xk.meaning : "") : undefined} role="button" tabIndex={0} onClick={() => tapWord(k, t.w)} onKeyDown={(e) => { if (e.key === "Enter") tapWord(k, t.w); }}>{t.w}</span>{t.b}</span>;
           })}
         </div>
         {pop && (
@@ -502,33 +479,17 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
                   : <button className="btn2 block wsave" disabled={pop.saving} onClick={saveWord}><Ico d={BOOKM} s={16} />{pop.saving ? "Guardando..." : "Guardar em Palavras"}</button>}
               </>
             )}
-            {pop.idx >= 0 && (
-              <>
-                <p className="mu xw-hint">Toque em outra palavra da frase para pegar o trecho todo.</p>
-                <div className="xw-acts">
-                  <button type="button" className={"btn2 xw-a" + (bold.has(pop.idx) ? " on" : "")} onClick={() => toggleBold(pop.idx, pop.idx)}><Ico d={BOLD} s={15} />{bold.has(pop.idx) ? "Tirar negrito" : "Negrito"}</button>
-                  <button type="button" className="btn2 xw-a" onClick={() => say("Uma expressão tem pelo menos duas palavras: toque em outra palavra para pegar o trecho")}><Ico d={LINK} s={15} />É uma expressão</button>
-                </div>
-              </>
-            )}
+            {pop.idx >= 0 && !pop.hid && pairLine(s.terms.findIndex((t) => t.e.includes(pop.idx)))}
+            {pop.idx >= 0 && editLink}
           </div>
         )}
         {rng && (
           <div className="wpop xw-rng" role="dialog" aria-label={"Trecho " + rngText}>
             <div className="wph"><b className="wword" lang="en">{rngEx ? rngEx.text : rngText}</b>{rngEx && <span className="xw-chip">expressão</span>}<span style={{ flex: 1 }} /><button type="button" className="tb" aria-label="Fechar" onClick={() => setRng(null)}><Ico d={IC.x} s={14} /></button></div>
-            {rng.busy ? <p className="en-ld mu"><span className="spin" style={{ display: "inline-flex" }}><Ico d={SPIN} s={16} /></span>Buscando o sentido da expressão...</p>
-              : rng.err ? <div className="en-er" role="alert" style={{ padding: "8px 10px" }}><Ico d={BAD} s={16} /><div>{rng.err}</div><button className="btn2" onClick={markEx}>Tentar de novo</button></div>
-              : rngEx && trMode === "hidden" && !shown ? <p className="mu wm-hid">Significado escondido. Ele aparece quando você toca em Mostrar tradução.</p>
-              : rngEx ? <><p className="wm">{rngEx.meaning}</p><p className="mu xw-hint"><Ico d={BOOKM} s={13} />Está nas suas Palavras, com esta frase de exemplo.</p></>
-              : <p className="mu xw-hint">Trecho escolhido. Marque como expressão se ele tiver um sentido próprio, como <i>come up with</i>.</p>}
-            {!rng.busy && (
-              <div className="xw-acts">
-                <button type="button" className={"btn2 xw-a" + (rngBold ? " on" : "")} onClick={() => toggleBold(rng.a, rng.b)}><Ico d={BOLD} s={15} />{rngBold ? "Tirar negrito" : "Negrito"}</button>
-                {rngEx
-                  ? <button type="button" className="btn2 xw-a on" onClick={() => unmarkEx(rngEx.a, rngEx.b)}><Ico d={LINK} s={15} />Desmarcar expressão</button>
-                  : <button type="button" className="btn2 xw-a" onClick={markEx}><Ico d={LINK} s={15} />É uma expressão</button>}
-              </div>
-            )}
+            {rngEx && !meaningOk ? <p className="mu wm-hid">Significado escondido. Ele aparece quando você toca em Mostrar tradução.</p>
+              : rngEx ? <><p className="wm">{rngEx.meaning}</p><p className="mu xw-hint"><Ico d={BOOKM} s={13} />Está nas suas Palavras, com esta frase de exemplo.</p></> : null}
+            {meaningOk && pairLine(s.terms.findIndex((t) => t.e.length > 0 && t.e.every((k) => k >= rng.a && k <= rng.b)))}
+            {editLink}
           </div>
         )}
         {controls}
@@ -548,8 +509,7 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
           ) : s.pt ? (
             <div className="en-trb">
               <p className="en-tr">{s.pt.split(/\s+/).filter(Boolean).map((w, j) => {
-                const ptSet = new Set(Array.from(hlPt));
-                return <span key={j}>{j > 0 ? " " : ""}<span className={"pw" + (ptBold.has(j) ? " eb" : "") + (ptEx.has(j) ? " ex" : "") + runCls(ptSet, j) + pcCls(ptSet.has(j))} role="button" tabIndex={0} onClick={() => tapPt(j)} onKeyDown={(e) => { if (e.key === "Enter") tapPt(j); }}>{w}</span></span>;
+                return <span key={j}>{j > 0 ? " " : ""}<span className={"pw" + (ptBold.has(j) ? " eb" : "") + (ptEx.has(j) ? " ex" : "")} role="button" tabIndex={0} onClick={() => tapPt(j)} onKeyDown={(e) => { if (e.key === "Enter") tapPt(j); }}>{w}</span></span>;
               })}</p>
               {trVisible && mk.ex.length > 0 && <div className="xe-l">{mk.ex.map((e) => <button key={e.a + "-" + e.b} type="button" className={"xe" + (rng && rng.a === e.a && rng.b === e.b ? " on" : "")} onClick={() => { setPop(null); setActTerm(-1); setRng({ a: e.a, b: e.b }); }}><span className="xe-k">EXPRESSÃO</span><b>{e.text}</b><span className="mu">{e.meaning}</span></button>)}</div>}
               <div className="en-trm">
@@ -662,7 +622,7 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
             <button className="btn" aria-label={i >= n - 1 ? "Concluir o texto" : "Próxima frase"} onClick={next}><span className="lb">{i >= n - 1 ? "Concluir" : "Próxima"}</span><Ico d={IC.chR} s={18} /></button>
           </div>
         )}
-        {!done && <p className="mu en-hint">{tab === "ler" ? "Toque numa palavra (no inglês ou no português) para ver o significado, deixar em negrito ou marcar como expressão." : "Atalhos: espaço ouve de novo, Enter confere. Pontuação e maiúsculas não contam."}</p>}
+        {!done && <p className="mu en-hint">{tab === "ler" ? "Toque numa palavra para ver o significado. Negrito e expressões você marca no lápis." : "Atalhos: espaço ouve de novo, Enter confere. Pontuação e maiúsculas não contam."}</p>}
       </div>
       {del && (
         <Confirm title="Tirar este texto do Inglês?" cta="Tirar do Inglês" note="Não dá para desfazer."
@@ -670,14 +630,14 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
           onCancel={() => setDel(false)}
           onConfirm={async () => { try { await api.enDelete(id); go(home); } catch (e) { setDel(false); say("Não deu para tirar: " + (e as Error).message); } }} />
       )}
-      {find && <FindDlg f={find} setF={setFind} tid={id} sents={sents} onMarked={(sid, m) => setMk(sid, m)} />}
       {toast && <div className="cm-toast" role="status">{toast}</div>}
     </div>
   );
 }
 
 /** "Achar expressões neste texto": a IA sugere, a pessoa confirma ou descarta cada uma. Usa 1 pedido do limite da IA. */
-function FindDlg({ f, setF, tid, sents, onMarked }: { f: FindSt; setF: (f: FindSt | null) => void; tid: number; sents: EnSentence[]; onMarked: (sid: number, m: SMarks) => void }) {
+export type { FindSt };
+export function FindDlg({ f, setF, tid, sents, onMarked }: { f: FindSt; setF: (f: FindSt | null) => void; tid: number; sents: EnSentence[]; onMarked: (sid: number, m: SMarks) => void }) {
   const run = () => {
     setF({ ...f, st: "load" });
     marksApi.find(tid).then((sugs) => setF({ st: "list", sugs, res: {} })).catch((e) => setF({ ...f, st: "err", err: toFail(e).msg || (e as Error).message }));
