@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { UserState, api, auth } from "../api";
 import { Ico, IC } from "../components";
 import { P } from "../profile/icons";
+import { PW_MIN, pwHint, pwLevel } from "../profile/pwrule";
 import { setMe } from "../profile/me";
 import { Theme } from "../theme";
 
@@ -151,7 +152,9 @@ export function Login({ onDone, theme, setTheme, ThemePicker }: Props) {
   const st = typeof uChk === "object" && uChk ? uChk.state : "";
   const uBad = st === "taken" || st === "short" || st === "bad";
   const mism = cpw.length > 0 && cpw !== spw;
-  const canUp = name.trim().length > 0 && st === "free" && EMAIL_OK.test(mail.trim()) && spw.length >= 6 && cpw === spw && !upBusy;
+  const { lv: plv, why: pwhy } = pwLevel(spw, [name.trim(), un, mail.trim()]);
+  const pon = plv === "short" ? (spw ? 1 : 0) : plv === "weak" ? 1 : plv === "mid" ? 2 : 3;
+  const canUp = name.trim().length > 0 && st === "free" && EMAIL_OK.test(mail.trim()) && (plv === "mid" || plv === "strong") && cpw === spw && !upBusy;
   async function submitUp(e: FormEvent) {
     e.preventDefault();
     if (!canUp) return;
@@ -236,7 +239,11 @@ export function Login({ onDone, theme, setTheme, ThemePicker }: Props) {
             <label className="axl"><span className="mono">E-MAIL</span>
               <div className="axf">{ic(MAIL)}<input aria-label="E-mail" type="email" autoComplete="email" autoCapitalize="none" placeholder="voce@email.com" value={mail} onChange={(e) => setMail(e.target.value)} /></div></label>
             <label className="axl"><span className="mono">SENHA</span>
-              <div className="axf">{ic(P.LOCK)}<input aria-label="Senha" type={ptype} autoComplete="new-password" placeholder="Mínimo 6 caracteres" value={spw} onChange={(e) => setSpw(e.target.value)} />{eye}</div></label>
+              <div className="axf">{ic(P.LOCK)}<input aria-label="Senha" type={ptype} autoComplete="new-password" placeholder={`${PW_MIN} caracteres ou mais`} value={spw} onChange={(e) => setSpw(e.target.value)} />{eye}</div></label>
+            <div className="stack ax-pq" style={{ gap: 6, marginTop: -6 }}>
+              <div className="pqbar" aria-hidden="true">{[0, 1, 2].map((i) => <span key={i} className={i < pon ? (plv === "short" || plv === "weak" ? "bad" : "on") : ""} />)}</div>
+              <div className={"hnt" + ((plv === "short" && spw) || plv === "weak" ? " bd" : plv === "strong" ? " gd" : "")} aria-live="polite">{plv === "strong" && ic(P.CHK, 14)}{plv === "weak" && ic(P.BADP, 14)}<span>{pwHint(spw, plv, pwhy)}</span></div>
+            </div>
             <label className="axl"><span className="mono">CONFIRMAR SENHA</span>
               <div className={"axf" + (mism ? " er" : cpw && !mism ? " gd" : "")}>{ic(P.LOCK)}<input aria-label="Confirmar senha" type={ptype} autoComplete="new-password" placeholder="Repita a senha" value={cpw} onChange={(e) => setCpw(e.target.value)} /></div></label>
             {mism && <div className="hnt bd" style={{ marginTop: -8 }}>{ic(P.BADP, 14)}<span>As senhas não são iguais.</span></div>}

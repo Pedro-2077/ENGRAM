@@ -9,7 +9,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import mailer, profiles, ratelimit, totp
+from . import mailer, profiles, pwrule, ratelimit, totp
 from .db import get_db
 from .models import Friendship, User, UserSession, UserSetting
 from .security import (GRACE_DAYS, burn_time, create_ticket, current_sid, current_user, current_user_any,
@@ -19,7 +19,6 @@ router = APIRouter(prefix="/api")
 EMAIL_RE = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 NEUTRAL = "Confira os dados e tente de novo."
 BAD_LOGIN = "E-mail, @usuário ou senha incorretos."
-MIN_NEW_PW = 10
 
 
 def _aware(d: datetime | None) -> datetime | None:
@@ -56,7 +55,7 @@ class RegisterIn(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     username: str = Field(min_length=3, max_length=20)
     email: str = Field(min_length=5, max_length=255, pattern=EMAIL_RE)
-    password: str = Field(min_length=6, max_length=128)
+    password: str = Field(min_length=1, max_length=128)
 
 
 class LoginIn(BaseModel):
@@ -84,6 +83,9 @@ def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
     un, email, name = body.username.strip().lower(), body.email.strip().lower(), body.name.strip()
     if not name or profiles.username_state(db, un) != "free" or db.scalar(select(User.id).where(User.email == email)):
         raise HTTPException(409, NEUTRAL)  # não diz se foi o e-mail ou o @ (não revela quem já tem conta)
+    bad = pwrule.problem(body.password, [name, un, email])
+    if bad:
+        raise HTTPException(422, bad)
     user = User(email=email, password_hash=hash_password(body.password), username=un, display_name=name,
                 friend_code=profiles.new_friend_code(db), pw_changed_at=datetime.now(timezone.utc))
     db.add(user)
@@ -297,8 +299,9 @@ class PwIn(BaseModel):
 def change_password(body: PwIn, sid: str | None = Depends(current_sid), user: User = Depends(current_user), db: Session = Depends(get_db)):
     if not verify_password(body.current, user.password_hash):
         raise HTTPException(403, "Essa não é a sua senha atual.")
-    if len(body.new) < MIN_NEW_PW:
-        raise HTTPException(422, f"A senha nova precisa de pelo menos {MIN_NEW_PW} caracteres.")
+    bad = pwrule.problem(body.new, [user.display_name, user.username, user.email])
+    if bad:
+        raise HTTPException(422, bad)
     if body.new == body.current:
         raise HTTPException(422, "A senha nova precisa ser diferente da atual.")
     user.password_hash = hash_password(body.new)

@@ -86,7 +86,7 @@ def test_from_sources_and_isolation(client, auth):
     made = client.post("/api/en/texts/from-sources", json={"ids": [sid]}, headers=auth).json()
     assert made[0]["materia"] == "Inglês" and made[0]["kind"] == "fonte"
     assert client.post("/api/en/texts/from-sources", json={"ids": [sid]}, headers=auth).status_code == 400
-    other = client.post("/api/auth/register", json={"name": "Bia", "username": "bia", "email": "b@b.com", "password": "segredo1"}).json()["token"]
+    other = client.post("/api/auth/register", json={"name": "Bia", "username": "bia", "email": "b@b.com", "password": "segredo-bom-1"}).json()["token"]
     assert client.get(f"/api/en/texts/{made[0]['id']}", headers={"Authorization": "Bearer " + other}).status_code == 404
 
 
@@ -428,7 +428,7 @@ def test_collection_book_and_phrase(client, auth):
     assert client.post(f"/api/en/sentences/{sid}/save-word", json={"word": "a small house"}, headers=auth).json()["existed"] is True
     assert client.post(f"/api/en/sentences/{sid}/save-word", json={"word": "never asked"}, headers=auth).status_code == 400
     # outra pessoa não vê a coleção nem a frase
-    other = client.post("/api/auth/register", json={"name": "Z", "username": "zz_other", "email": "z@x.com", "password": "abcdef"}).json()["token"]
+    other = client.post("/api/auth/register", json={"name": "Z", "username": "zz_other", "email": "z@x.com", "password": "abcdef-ghij-1"}).json()["token"]
     h2 = {"Authorization": "Bearer " + other}
     assert client.get(f"/api/en/collections/{col['id']}/book", headers=h2).status_code == 404
     assert client.post(f"/api/en/sentences/{sid}/phrase", json={"text": "a small house"}, headers=h2).status_code == 404
@@ -462,7 +462,7 @@ def test_sentences_as_cards(client, auth):
     assert rv["items"][0]["sentence"]["id"] == sids[0] and rv["items"][0]["text_title"] == "Lição" and rv["next"]
     assert client.get("/api/en/texts", headers=auth).json()[0]["due_n"] == 1
     # outro usuário não mexe
-    h2 = {"Authorization": "Bearer " + client.post("/api/auth/register", json={"name": "B", "username": "bbb22", "email": "b22@x.com", "password": "123456"}).json()["token"]}
+    h2 = {"Authorization": "Bearer " + client.post("/api/auth/register", json={"name": "B", "username": "bbb22", "email": "b22@x.com", "password": "uma-senha-boa"}).json()["token"]}
     assert client.post(f"/api/en/sentences/{sids[0]}/rate", json={"rating": 2}, headers=h2).status_code == 404
     assert client.request("DELETE", f"/api/en/texts/{tid}", headers=auth).status_code == 204
     assert client.get("/api/en/review/count", headers=auth).json()["due"] == 0

@@ -297,7 +297,7 @@ def test_apagar_materia_devolve_fontes_e_apaga_o_gerado(client, auth):
 
 def test_isolamento_de_materias(client, auth):
     m = mk(client, auth)
-    outro = client.post("/api/auth/register", json={"name": "Outro", "username": "outro", "email": "o@o.com", "password": "123456"}).json()
+    outro = client.post("/api/auth/register", json={"name": "Outro", "username": "outro", "email": "o@o.com", "password": "uma-senha-boa"}).json()
     h2 = {"Authorization": "Bearer " + outro["token"]}
     assert client.get(f"/api/materias/{m['id']}", headers=h2).status_code == 404
     assert client.delete(f"/api/materias/{m['id']}", headers=h2).status_code == 404

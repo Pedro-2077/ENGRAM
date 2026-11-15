@@ -49,7 +49,7 @@ def test_card_with_rich_text_and_media(client, auth):
 
 def test_media_of_other_user_is_refused(client, auth):
     mid = _mat(client, auth)
-    other = client.post("/api/auth/register", json={"name": "O", "username": "outra", "email": "o@x.com", "password": "abcdef"}).json()["token"]
+    other = client.post("/api/auth/register", json={"name": "O", "username": "outra", "email": "o@x.com", "password": "abcdef-ghij-1"}).json()["token"]
     up = client.post("/api/media", data={"kind": "img"}, files={"file": ("a.png", io.BytesIO(PNG), "image/png")}, headers={"Authorization": "Bearer " + other}).json()
     r = client.post(f"/api/materias/{mid}/cards", json={"front": "a", "back": "b", "media": {"img_f": up["id"]}}, headers=auth)
     assert r.status_code == 422

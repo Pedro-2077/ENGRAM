@@ -4,14 +4,7 @@ import { Confirm } from "../components";
 import { go } from "../router";
 import { P } from "./icons";
 import { PI, Head, Spin, failText } from "./ui";
-
-const MIN = 10;
-type Lvl = "short" | "mid" | "strong";
-function level(p: string): Lvl {
-  if (p.length < MIN) return "short";
-  const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(p)).length;
-  return p.length >= 14 || classes >= 3 ? "strong" : "mid";
-}
+import { PW_MIN as MIN, pwHint, pwLevel } from "./pwrule";
 
 function Pw({ label, ph, v, set, show, toggle, ac, bad }: { label: string; ph: string; v: string; set: (s: string) => void; show: boolean; toggle?: () => void; ac: string; bad?: boolean }) {
   return (
@@ -35,10 +28,10 @@ export function Senha({ onDone }: { onDone: (msg: string) => void }) {
   const [curErr, setCurErr] = useState("");
   const [err, setErr] = useState("");
   const [leave, setLeave] = useState(false);
-  const lv = level(nw);
+  const { lv, why } = pwLevel(nw);
   const dirty = !!(cur || nw || cf);
   const mism = cf.length > 0 && cf !== nw;
-  const can = !!cur && lv !== "short" && cf === nw && !busy;
+  const can = !!cur && (lv === "mid" || lv === "strong") && cf === nw && !busy;
   const submit = async () => {
     setBusy(true); setCurErr(""); setErr("");
     try { await api.changePassword(cur, nw, others); onDone("Senha alterada"); go("/config/seguranca"); }
@@ -49,8 +42,8 @@ export function Senha({ onDone }: { onDone: (msg: string) => void }) {
     }
     setBusy(false);
   };
-  const hint = lv === "short" ? (nw ? `Muito curta: faltam ${MIN - nw.length} caracteres.` : `Use ${MIN} caracteres ou mais. Uma frase longa funciona bem.`) : lv === "mid" ? "Aceitável. Com 14 caracteres ou mais, ou misturando letras, números e símbolos, fica forte." : "Forte.";
-  const on = lv === "short" ? (nw ? 1 : 0) : lv === "mid" ? 2 : 3;
+  const hint = pwHint(nw, lv, why);
+  const on = lv === "short" ? (nw ? 1 : 0) : lv === "weak" ? 1 : lv === "mid" ? 2 : 3;
   return (
     <div className="rdset">
       <Head title="Alterar senha" onBack={() => (dirty ? setLeave(true) : go("/config/seguranca"))} backLabel="Voltar para a segurança" />
@@ -61,8 +54,8 @@ export function Senha({ onDone }: { onDone: (msg: string) => void }) {
         </div>
         <div className="stack" style={{ gap: 6 }}>
           <Pw label="NOVA SENHA" ph={`${MIN} caracteres ou mais`} v={nw} set={setNw} show={show} toggle={() => setShow(!show)} ac="new-password" />
-          <div className="pqbar" aria-hidden="true">{[0, 1, 2].map((i) => <span key={i} className={i < on ? (lv === "short" ? "bad" : "on") : ""} />)}</div>
-          <div className={"hnt" + (lv === "short" && nw ? " bd" : lv === "strong" ? " gd" : "")} aria-live="polite">{lv === "strong" && <PI d={P.CHK} s={14} />}<span>{hint}</span></div>
+          <div className="pqbar" aria-hidden="true">{[0, 1, 2].map((i) => <span key={i} className={i < on ? (lv === "short" || lv === "weak" ? "bad" : "on") : ""} />)}</div>
+          <div className={"hnt" + ((lv === "short" && nw) || lv === "weak" ? " bd" : lv === "strong" ? " gd" : "")} aria-live="polite">{lv === "strong" && <PI d={P.CHK} s={14} />}<span>{hint}</span></div>
         </div>
         <div className="stack" style={{ gap: 6 }}>
           <Pw label="CONFIRMAR A NOVA SENHA" ph="Digite a nova senha de novo" v={cf} set={setCf} show={show} ac="new-password" bad={mism} />

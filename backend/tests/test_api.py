@@ -12,7 +12,7 @@ TEXTO = (
 
 def test_auth_fluxo(client):
     assert client.get("/api/sources").status_code == 401
-    reg = {"name": "Xis", "username": "xis", "email": "x@y.com", "password": "123456"}
+    reg = {"name": "Xis", "username": "xis", "email": "x@y.com", "password": "uma-senha-boa"}
     r = client.post("/api/auth/register", json=reg)
     assert r.status_code == 200 and r.json()["user"]["username"] == "xis" and r.json()["user"]["friend_code"].startswith("ENG-")
     # e-mail repetido ou @ repetido: mesma resposta neutra (não revela quem já tem conta)
@@ -21,10 +21,10 @@ def test_auth_fluxo(client):
     assert a.status_code == b.status_code == 409 and a.json() == b.json()
     # entra por e-mail ou por @usuário; a mensagem de erro não diz qual dos dois falhou
     assert client.post("/api/auth/login", json={"login": "x@y.com", "password": "errada1"}).status_code == 401
-    assert client.post("/api/auth/login", json={"login": "x@y.com", "password": "123456"}).status_code == 200
-    assert client.post("/api/auth/login", json={"login": "@XIS", "password": "123456"}).status_code == 200
-    assert client.post("/api/auth/login", json={"login": "xis", "password": "123456"}).status_code == 200
-    e1 = client.post("/api/auth/login", json={"login": "naoexiste", "password": "123456"})
+    assert client.post("/api/auth/login", json={"login": "x@y.com", "password": "uma-senha-boa"}).status_code == 200
+    assert client.post("/api/auth/login", json={"login": "@XIS", "password": "uma-senha-boa"}).status_code == 200
+    assert client.post("/api/auth/login", json={"login": "xis", "password": "uma-senha-boa"}).status_code == 200
+    e1 = client.post("/api/auth/login", json={"login": "naoexiste", "password": "uma-senha-boa"})
     e2 = client.post("/api/auth/login", json={"login": "xis", "password": "errada1"})
     assert e1.status_code == e2.status_code == 401 and e1.json() == e2.json()
     assert client.post("/api/auth/register", json={**reg, "email": "ruim"}).status_code == 422
@@ -60,7 +60,7 @@ def test_upload_txt_e_pdf_invalido(client, auth):
 
 def test_isolamento_entre_usuarios(client, auth):
     s = client.post("/api/sources/text", json={"title": "A", "text": TEXTO}, headers=auth).json()
-    outro = client.post("/api/auth/register", json={"name": "Outro", "username": "outro", "email": "o@o.com", "password": "123456"}).json()
+    outro = client.post("/api/auth/register", json={"name": "Outro", "username": "outro", "email": "o@o.com", "password": "uma-senha-boa"}).json()
     h2 = {"Authorization": "Bearer " + outro["token"]}
     assert client.get(f"/api/sources/{s['id']}", headers=h2).status_code == 404
     assert client.delete(f"/api/sources/{s['id']}", headers=h2).status_code == 404
@@ -185,7 +185,7 @@ def test_alternativas_embaralhadas_e_isolamento(client, auth):
     assert ai._clean_questions([{"stem": "x", "options": ["a", "a", "b", "c"], "correct": 0}]) == []
     assert ai._clean_questions([{"stem": "x", "options": ["a", "b", "c", "d"], "correct": 9}]) == []
     s = _fonte_com_questoes(client, auth)
-    outro = client.post("/api/auth/register", json={"name": "Outro", "username": "outro", "email": "o@o.com", "password": "123456"}).json()
+    outro = client.post("/api/auth/register", json={"name": "Outro", "username": "outro", "email": "o@o.com", "password": "uma-senha-boa"}).json()
     h2 = {"Authorization": "Bearer " + outro["token"]}
     assert client.post(f"/api/sources/{s['id']}/generate-questions", headers=h2).status_code == 404
     qid = client.get("/api/questions/practice", headers=auth).json()[0]["id"]
@@ -215,8 +215,8 @@ def test_tutor_cita_a_fonte_e_isolamento(client, auth):
     s = client.post("/api/sources/text", json={"title": "Deadlock", "text": TEXTO}, headers=auth).json()
     r = client.post(f"/api/sources/{s['id']}/tutor", json={"question": "O que é deadlock?"}, headers=auth).json()
     assert r["answer"] and r["src"] and r["src"].lower() in " ".join(TEXTO.split()).lower()
-    client.post("/api/auth/register", json={"name": "Outro", "username": "outro", "email": "o@y.com", "password": "123456"})
-    tok = client.post("/api/auth/login", json={"login": "o@y.com", "password": "123456"}).json()["token"]
+    client.post("/api/auth/register", json={"name": "Outro", "username": "outro", "email": "o@y.com", "password": "uma-senha-boa"})
+    tok = client.post("/api/auth/login", json={"login": "o@y.com", "password": "uma-senha-boa"}).json()["token"]
     other = {"Authorization": f"Bearer {tok}"}
     assert client.post(f"/api/sources/{s['id']}/tutor", json={"question": "oi?"}, headers=other).status_code == 404
 

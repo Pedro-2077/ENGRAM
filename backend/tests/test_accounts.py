@@ -223,26 +223,34 @@ def test_chaves_antigas_vao_para_a_primeira_conta(client):
 
 
 def test_muitas_senhas_erradas_travam_o_login(client):
-    client.post("/api/auth/register", json={"name": "Bia", "username": "bia", "email": "bia@b.com", "password": "segredo1"})
+    client.post("/api/auth/register", json={"name": "Bia", "username": "bia", "email": "bia@b.com", "password": "segredo-bom-1"})
     for _ in range(4):
         assert client.post("/api/auth/login", json={"login": "bia", "password": "errada"}).status_code == 401
     r = client.post("/api/auth/login", json={"login": "bia", "password": "errada"})
     assert r.status_code == 429 and r.json()["detail"]["code"] == "muitas_tentativas"
     # travado: nem a senha certa entra enquanto durar a espera
-    r = client.post("/api/auth/login", json={"login": "@BIA", "password": "segredo1"})
+    r = client.post("/api/auth/login", json={"login": "@BIA", "password": "segredo-bom-1"})
     assert r.status_code == 429 and "espere" in r.json()["detail"]["message"]
 
 
 def test_conta_que_nao_existe_tambem_conta_tentativas(client):
     for _ in range(4):
-        assert client.post("/api/auth/login", json={"login": "ninguem", "password": "x123456"}).status_code == 401
-    assert client.post("/api/auth/login", json={"login": "ninguem", "password": "x123456"}).status_code == 429
+        assert client.post("/api/auth/login", json={"login": "ninguem", "password": "x-senha-boa-1"}).status_code == 401
+    assert client.post("/api/auth/login", json={"login": "ninguem", "password": "x-senha-boa-1"}).status_code == 429
 
 
 def test_acertar_a_senha_zera_a_contagem(client):
-    client.post("/api/auth/register", json={"name": "Caio", "username": "caio", "email": "caio@b.com", "password": "segredo1"})
+    client.post("/api/auth/register", json={"name": "Caio", "username": "caio", "email": "caio@b.com", "password": "segredo-bom-1"})
     for _ in range(4):
         client.post("/api/auth/login", json={"login": "caio", "password": "errada"})
-    assert client.post("/api/auth/login", json={"login": "caio", "password": "segredo1"}).status_code == 200
+    assert client.post("/api/auth/login", json={"login": "caio", "password": "segredo-bom-1"}).status_code == 200
     for _ in range(4):
         assert client.post("/api/auth/login", json={"login": "caio", "password": "errada"}).status_code == 401
+
+
+def test_senha_fraca_nao_cria_conta(client):
+    base = {"name": "Bia", "username": "biaxx", "email": "bia@x.com"}
+    for pw, msg in [("curta1", "10 caracteres"), ("1234567890", "mais usadas"), ("qwertyuiop", "mais usadas"), ("biaxx-2026!", "@usuário")]:
+        r = client.post("/api/auth/register", json={**base, "password": pw})
+        assert r.status_code == 422 and msg in r.json()["detail"], pw
+    assert client.post("/api/auth/register", json={**base, "password": "Minha estante azul 7"}).status_code == 200
