@@ -50,6 +50,8 @@ function Fbox({ title, body }: { title: string; body: string }) {
   return <div className="fbox" role="alert"><p className="mono" style={{ color: "var(--dg)" }}>NÃO DEU CERTO</p><p style={{ fontWeight: 600 }}>{title}</p><p style={{ lineHeight: 1.5, fontSize: 14 }}>{body}</p></div>;
 }
 const isNet = (e: unknown) => /^Sem conexão/.test((e as Error)?.message || "");
+const isMany = (e: unknown) => /^Muitas tentativas/.test((e as Error)?.message || "");
+const isExp = (e: unknown) => /^O tempo para digitar/.test((e as Error)?.message || "");
 const Spin = () => <span className="spin" style={{ display: "inline-flex" }}>{ic(P.SPIN, 16)}</span>;
 
 export function Login({ onDone, theme, setTheme, ThemePicker }: Props) {
@@ -59,8 +61,16 @@ export function Login({ onDone, theme, setTheme, ThemePicker }: Props) {
   // entrar
   const [id, setId] = useState("");
   const [pw, setPw] = useState("");
-  const [inErr, setInErr] = useState<"" | "cred" | "conn" | "2fa">("");
+  const [inErr, setInErr] = useState<"" | "cred" | "conn" | "many">("");
+  const [manyMsg, setManyMsg] = useState("");
   const [inBusy, setInBusy] = useState(false);
+  // duas etapas (depois da senha certa)
+  const [tf, setTf] = useState<"" | "code" | "backup">("");
+  const [ticket, setTicket] = useState("");
+  const [tfv, setTfv] = useState("");
+  const [tfe, setTfe] = useState<"" | "bad" | "exp">("");
+  const tfRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (tf) tfRef.current?.focus(); }, [tf]);
   // criar
   const [name, setName] = useState("");
   const [un, setUn] = useState("");
@@ -104,9 +114,37 @@ export function Login({ onDone, theme, setTheme, ThemePicker }: Props) {
     setInErr(""); setInBusy(true);
     try {
       const r = await api.login(id.trim(), pw);
-      if (r.need_2fa) setInErr("2fa");
+      if (r.need_2fa && r.ticket) { setTicket(r.ticket); setTfv(""); setTfe(""); setTf("code"); }
       else if (r.token && r.user) finish("in", r.token, r.user);
-    } catch (x) { setInErr(isNet(x) ? "conn" : "cred"); }
+    } catch (x) {
+      if (isMany(x)) { setManyMsg((x as Error).message); setInErr("many"); }
+      else setInErr(isNet(x) ? "conn" : "cred");
+    }
+    setInBusy(false);
+  }
+
+  const tfClean = tfv.replace(/[^A-Za-z0-9]/g, "");
+  const canTf = tfClean.length === (tf === "backup" ? 8 : 6) && !inBusy && tfe !== "exp";
+  function typeTf(v: string) {
+    let x = v;
+    if (tf === "code") { x = x.replace(/\D/g, "").slice(0, 6); x = x.length > 3 ? x.slice(0, 3) + " " + x.slice(3) : x; }
+    else { x = x.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8); x = x.length > 4 ? x.slice(0, 4) + "-" + x.slice(4) : x; }
+    setTfv(x); if (tfe === "bad") setTfe(""); if (inErr) setInErr("");
+  }
+  function backTf() { setTf(""); setTfv(""); setTfe(""); setTicket(""); setPw(""); setInErr(""); }
+  async function submitTf(e: FormEvent) {
+    e.preventDefault();
+    if (!canTf) return;
+    setInErr(""); setTfe(""); setInBusy(true);
+    try {
+      const r = await api.login2fa(ticket, tf === "backup" ? tfClean.slice(0, 4) + "-" + tfClean.slice(4) : tfClean);
+      finish("in", r.token, r.user);
+    } catch (x) {
+      if (isMany(x)) { setManyMsg((x as Error).message); setInErr("many"); }
+      else if (isExp(x)) setTfe("exp");
+      else if (isNet(x)) setInErr("conn");
+      else setTfe("bad");
+    }
     setInBusy(false);
   }
 
@@ -136,18 +174,34 @@ export function Login({ onDone, theme, setTheme, ThemePicker }: Props) {
     <div className="axw">
       <div className={"ax-card" + (up ? " on" : "")}>
         <div className="ax-fw">
-          <form className="ax-fm ax-fin" onSubmit={submitIn} noValidate>
-            <h1 className="ax-h">Entrar</h1>
-            <p className="ax-sub">Continue seus estudos de onde parou.</p>
-            <label className="axl"><span className="mono">E-MAIL OU @USUÁRIO</span>
-              <div className={"axf" + (inErr === "cred" ? " er" : "")}>{ic(MAIL)}<input aria-label="E-mail ou @usuário" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="voce@email.com ou @usuario" value={id} onChange={(e) => { setId(e.target.value); setInErr(""); }} /></div></label>
-            <label className="axl"><span className="mono">SENHA</span>
-              <div className={"axf" + (inErr === "cred" ? " er" : "")}>{ic(P.LOCK)}<input aria-label="Senha" type={ptype} autoComplete="current-password" placeholder="Sua senha" value={pw} onChange={(e) => { setPw(e.target.value); setInErr(""); }} />{eye}</div></label>
-            {inErr === "cred" && <Fbox title="E-mail, @usuário ou senha incorretos" body="Confira os dados e tente de novo. Por segurança, não dizemos qual dos dois está errado." />}
-            {inErr === "conn" && <Fbox title="Não deu para falar com o servidor" body="Sem internet, ou o servidor está fora do ar agora. Seus dados não foram afetados. Tente de novo em instantes." />}
-            {inErr === "2fa" && <Fbox title="Esta conta usa duas etapas" body="O passo do código ainda não está disponível nesta versão do Engram. Ele chega na próxima atualização." />}
-            <button className="btn block" style={{ marginTop: 4 }} disabled={!id.trim() || !pw || inBusy}>{inBusy ? <><Spin /> Entrando...</> : "Entrar"}</button>
+          {tf ? (
+          <form className="ax-fm ax-fin ax-tf" onSubmit={submitTf} noValidate>
+            <div className="ax-tfh"><button type="button" className="ax-back" aria-label="Voltar para entrar" onClick={backTf}>{ic(P.BACK, 20)}</button><h1 className="ax-h" style={{ fontSize: 26 }}>Duas etapas</h1></div>
+            <p className="ax-sub" style={{ margin: 0 }}>{tf === "backup" ? "Digite um dos seus códigos de reserva. Cada um vale uma vez." : "Abra o seu app autenticador e digite o código de 6 dígitos."}</p>
+            <div className="axl"><span className="mono">{tf === "backup" ? "CÓDIGO DE RESERVA" : "CÓDIGO DO APP"}</span>
+              <div className={"axf" + (tfe === "bad" ? " er" : "")}>{ic(P.LOCK)}<input ref={tfRef} aria-label="Código de segurança" type="text" inputMode={tf === "backup" ? "text" : "numeric"} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} placeholder={tf === "backup" ? "XXXX-XXXX" : "000 000"} value={tfv} onChange={(e) => typeTf(e.target.value)} /></div>
+              {tfe === "bad" && !inBusy && <div className="hnt bd">{ic(P.BADP, 14)}<span>{tf === "backup" ? "Esse código de reserva não vale. Confira e lembre que cada um só vale uma vez." : "Esse código não confere. Ele muda a cada 30 segundos, digite o que está aparecendo agora."}</span></div>}
+            </div>
+            {tfe === "exp" && <Fbox title="O tempo para digitar o código acabou" body="Por segurança, é preciso entrar de novo. Toque na seta para voltar." />}
+            {inErr === "conn" && <Fbox title="Não deu para falar com o servidor" body="Sem internet, ou o servidor está fora do ar agora. Tente de novo em instantes." />}
+            {inErr === "many" && <Fbox title="Entrar pausado por segurança" body={manyMsg} />}
+            <button className="btn block" disabled={!canTf}>{inBusy ? <><Spin /> Confirmando...</> : "Confirmar"}</button>
+            <button type="button" className="lk" style={{ alignSelf: "flex-start" }} onClick={() => { setTf(tf === "code" ? "backup" : "code"); setTfv(""); setTfe(""); setInErr(""); }}>{tf === "backup" ? "Usar o código do app" : "Usar um código de reserva"}</button>
           </form>
+          ) : (
+          <form className="ax-fm ax-fin" onSubmit={submitIn} noValidate>
+              <h1 className="ax-h">Entrar</h1>
+              <p className="ax-sub">Continue seus estudos de onde parou.</p>
+              <label className="axl"><span className="mono">E-MAIL OU @USUÁRIO</span>
+                <div className={"axf" + (inErr === "cred" ? " er" : "")}>{ic(MAIL)}<input aria-label="E-mail ou @usuário" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="voce@email.com ou @usuario" value={id} onChange={(e) => { setId(e.target.value); setInErr(""); }} /></div></label>
+              <label className="axl"><span className="mono">SENHA</span>
+                <div className={"axf" + (inErr === "cred" ? " er" : "")}>{ic(P.LOCK)}<input aria-label="Senha" type={ptype} autoComplete="current-password" placeholder="Sua senha" value={pw} onChange={(e) => { setPw(e.target.value); setInErr(""); }} />{eye}</div></label>
+              {inErr === "cred" && <Fbox title="E-mail, @usuário ou senha incorretos" body="Confira os dados e tente de novo. Por segurança, não dizemos qual dos dois está errado." />}
+              {inErr === "conn" && <Fbox title="Não deu para falar com o servidor" body="Sem internet, ou o servidor está fora do ar agora. Seus dados não foram afetados. Tente de novo em instantes." />}
+              {inErr === "many" && <Fbox title="Entrar pausado por segurança" body={manyMsg} />}
+              <button className="btn block" style={{ marginTop: 4 }} disabled={!id.trim() || !pw || inBusy}>{inBusy ? <><Spin /> Entrando...</> : "Entrar"}</button>
+            </form>
+          )}
 
           <form className="ax-fm ax-fup" style={{ gap: 12 }} onSubmit={submitUp} noValidate>
             <h1 className="ax-h">Criar conta</h1>

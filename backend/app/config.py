@@ -1,4 +1,6 @@
 import contextvars
+import secrets
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -7,7 +9,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://engram:engram@localhost:5433/engram"
-    secret_key: str = "troque-esta-chave-em-producao"
+    secret_key: str = "troque-esta-chave-em-producao"  # sem SECRET_KEY no .env, vira a chave de backend/.secret_key
     access_token_minutes: int = 60 * 24 * 30
     # "gemini" usa a API do Google; "mock" gera conteúdo de exemplo sem internet
     ai_provider: str = "gemini"
@@ -22,6 +24,29 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+DEFAULT_SECRET = "troque-esta-chave-em-producao"
+
+
+def _ensure_secret() -> None:
+    """Sem SECRET_KEY no .env, usa uma chave aleatória guardada em backend/.secret_key (criada na 1ª vez).
+
+    Assim o app nunca roda com a chave padrão, que é pública no código: com ela qualquer um
+    conseguiria fabricar um login válido."""
+    if settings.secret_key != DEFAULT_SECRET:
+        return
+    path = Path(__file__).resolve().parent.parent / ".secret_key"
+    try:
+        key = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        key = ""
+    if len(key) < 32:
+        key = secrets.token_urlsafe(48)
+        path.write_text(key, encoding="utf-8")
+    settings.secret_key = key
+
+
+_ensure_secret()
 
 
 # Configuração de IA POR PESSOA: a requisição guarda aqui (um dict compartilhado) as chaves, o modelo e a

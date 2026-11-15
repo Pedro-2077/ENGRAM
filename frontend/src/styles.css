@@ -1160,3 +1160,9 @@ body.has-ap .main{padding-bottom:120px}
 .xw-edit{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;align-self:flex-start}
 .hd-top{justify-content:space-between;align-items:center;gap:8px}.hd-find{min-height:32px;font-size:12.5px;padding:0 10px;display:inline-flex;align-items:center;gap:6px}
 .en-sent .ew:hover,.en-tr .pw:hover{background:none}
+
+/* Entrar · passo das duas etapas */
+.ax-tf{gap:16px}
+.ax-tfh{display:flex;align-items:center;gap:6px}
+.ax-back{width:36px;height:36px;margin-left:-8px;border:0;border-radius:10px;background:transparent;color:var(--tx);display:inline-grid;place-items:center;cursor:pointer}
+.ax-back:hover{background:var(--s2)}

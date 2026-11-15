@@ -15,6 +15,8 @@ from app.main import app
 
 @pytest.fixture()
 def client():
+    from app import ratelimit
+    ratelimit.reset_all()
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     return TestClient(app)

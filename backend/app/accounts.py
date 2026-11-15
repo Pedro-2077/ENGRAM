@@ -9,7 +9,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import mailer, profiles, totp
+from . import mailer, profiles, ratelimit, totp
 from .db import get_db
 from .models import Friendship, User, UserSession, UserSetting
 from .security import (GRACE_DAYS, burn_time, create_ticket, current_sid, current_user, current_user_any,
@@ -104,15 +104,25 @@ def _find(db: Session, ident: str) -> User | None:
     return db.scalar(select(User).where(User.username == ident))
 
 
+
+def _ip(request: Request) -> str:
+    return request.client.host if request.client else "?"
+
+
 @router.post("/auth/login")
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     purge_expired(db)
+    keys = ("login:" + body.login.strip().lower().lstrip("@"), "ip:" + _ip(request))
+    ratelimit.check(*keys)
     user = _find(db, body.login)
     if not user:
         burn_time(body.password)
+        ratelimit.fail(*keys)
         raise HTTPException(401, BAD_LOGIN)
     if not verify_password(body.password, user.password_hash):
+        ratelimit.fail(*keys)
         raise HTTPException(401, BAD_LOGIN)
+    ratelimit.ok(keys[0])
     if user.tfa_state == "on":
         return {"need_2fa": True, "ticket": create_ticket(user.id)}
     return _session_out(db, user, request)
@@ -138,8 +148,12 @@ def login_2fa(body: Login2In, request: Request, db: Session = Depends(get_db)):
     user = db.get(User, uid) if uid else None
     if user is None or user.tfa_state != "on":
         raise HTTPException(401, "O tempo para digitar o código acabou. Entre de novo.")
+    key = "tfa:" + str(user.id)
+    ratelimit.check(key)
     if not _use_code(db, user, body.code):
+        ratelimit.fail(key)
         raise HTTPException(401, "Esse código não confere.")
+    ratelimit.ok(key)
     return _session_out(db, user, request)
 
 
