@@ -1,13 +1,18 @@
-"""Imagens e áudios dos cartões. O arquivo fica em backend/media e é servido por um id impossível de adivinhar."""
+"""Imagens e áudios dos cartões. O arquivo fica em backend/media e é servido por um id impossível de adivinhar
+mais uma assinatura que vence (o link só chega ao dono, junto com os cartões dele, e para de valer em 1 a 2 dias)."""
+import hashlib
+import hmac
 import json
 import secrets
+import time
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .config import settings
 from .db import get_db
 from .models import Flashcard, Media, User
 from .security import current_user
@@ -44,8 +49,24 @@ def sniff(b: bytes) -> str | None:
     return None
 
 
+DAY = 86400
+
+
+def _sig(mid: str, day: int) -> str:
+    return hmac.new(settings.secret_key.encode(), f"media:{mid}:{day}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
 def url(mid: str) -> str:
-    return f"/api/media/{mid}"
+    """Link assinado. Fica igual o dia todo (o navegador guarda em cache) e vale até o fim do dia seguinte."""
+    day = int(time.time() // DAY)
+    return f"/api/media/{mid}?k={day}.{_sig(mid, day)}"
+
+
+def _ok(mid: str, k: str) -> bool:
+    day, _, sig = (k or "").partition(".")
+    if not day.isdigit() or int(time.time() // DAY) - int(day) not in (0, 1):
+        return False
+    return hmac.compare_digest(sig, _sig(mid, int(day)))
 
 
 @router.post("/media")
@@ -68,12 +89,13 @@ async def upload(kind: str = Form(...), file: UploadFile = File(...), db: Sessio
 
 
 @router.get("/media/{mid}")
-def get_media(mid: str, db: Session = Depends(get_db)):
-    m = db.get(Media, mid) if len(mid) == 32 and mid.isalnum() else None
+def get_media(mid: str, k: str = Query(""), db: Session = Depends(get_db)):
+    ok = len(mid) == 32 and mid.isalnum() and _ok(mid, k)
+    m = db.get(Media, mid) if ok else None
     p = DIR / f"{mid}.{m.ext}" if m else None
     if not m or not p or not p.exists():
         raise HTTPException(404, "Arquivo não encontrado.")
-    return FileResponse(p, media_type=TYPES[m.ext][1], headers={"Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"})
+    return FileResponse(p, media_type=TYPES[m.ext][1], headers={"Cache-Control": "private, max-age=172800", "X-Content-Type-Options": "nosniff"})
 
 
 def check(db: Session, user: User, media: dict) -> dict:

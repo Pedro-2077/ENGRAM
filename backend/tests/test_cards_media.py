@@ -60,3 +60,15 @@ def test_rich_colors_lists_strike():
     assert '<span class="tx-r">verm</span>' in h and "style" not in h and "<s>t</s>" in h
     assert "<ul><li>um</li><li><b>dois</b></li></ul>" in h and '<mark class="hl-o">o</mark>' in h
     assert "sem" in p and "dois" in p
+
+
+def test_media_precisa_do_link_assinado(client, auth, monkeypatch):
+    from app import media
+    img = client.post("/api/media", data={"kind": "img"}, files={"file": ("a.png", io.BytesIO(PNG), "image/png")}, headers=auth).json()
+    assert "?k=" in img["url"] and client.get(img["url"]).status_code == 200
+    assert client.get("/api/media/" + img["id"]).status_code == 404  # só o id não abre
+    assert client.get(img["url"][:-3] + "abc").status_code == 404  # assinatura mexida
+    hoje = media.time.time()
+    monkeypatch.setattr(media.time, "time", lambda: hoje + 3 * media.DAY)
+    assert client.get(img["url"]).status_code == 404  # link velho venceu
+    assert client.get(media.url(img["id"])).status_code == 200  # link novo abre

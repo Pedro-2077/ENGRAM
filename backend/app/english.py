@@ -506,7 +506,7 @@ def _map(s: EnSentence) -> dict:
 
 def _sent_out(s: EnSentence) -> dict:
     m = _map(s)
-    return dict(id=s.id, idx=s.idx, en=s.en, pt=s.pt, pt_src=s.pt_src, aud=f"/api/media/{s.aud}" if s.aud else "", aud_id=s.aud or "",
+    return dict(id=s.id, idx=s.idx, en=s.en, pt=s.pt, pt_src=s.pt_src, aud=media_mod.url(s.aud) if s.aud else "", aud_id=s.aud or "",
                 terms=m.get("terms") or [], times=m.get("times") or [], prep=_words(s).get("__prep") == PREP_V, par=bool(s.par))
 
 

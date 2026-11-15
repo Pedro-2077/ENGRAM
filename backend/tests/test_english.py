@@ -182,14 +182,14 @@ def test_edit_audio_merge_split_delete(client, auth):
     assert up.status_code == 200, up.text
     aid = up.json()["id"]
     e = client.patch(f"/api/en/sentences/{ss[0]['id']}", json={"en": "He has a  bag of bread.", "pt": "Ele tem um saco de pão.", "aud": aid}, headers=auth).json()
-    assert e["en"] == "He has a bag of bread." and e["pt_src"] == "voce" and e["aud"].endswith(aid)
+    assert e["en"] == "He has a bag of bread." and e["pt_src"] == "voce" and e["aud_id"] == aid and "?k=" in e["aud"]
     assert client.get(e["aud"]).status_code == 200
     client.patch(f"/api/en/sentences/{ss[1]['id']}", json={"pt": "Emma para."}, headers=auth)
     m = client.post(f"/api/en/sentences/{ss[0]['id']}/merge", headers=auth).json()
     assert len(m["sentences"]) == 2 and m["sentences"][0]["en"] == "He has a bag of bread. Emma stops." and m["sentences"][0]["aud"]
     sp = client.post(f"/api/en/sentences/{ss[0]['id']}/split", json={"en_at": 6, "pt_at": 6}, headers=auth).json()
     assert [x["en"] for x in sp["sentences"]] == ["He has a bag of bread.", "Emma stops.", "They talk."]
-    assert sp["sentences"][0]["aud"] == "" and client.get(f"/api/media/{aid}").status_code == 200  # áudio saiu, mas fica guardado para o Desfazer
+    assert sp["sentences"][0]["aud"] == "" and client.get(up.json()["url"]).status_code == 200  # áudio saiu, mas fica guardado para o Desfazer
     d = client.delete(f"/api/en/sentences/{sp['sentences'][1]['id']}", headers=auth).json()
     assert [x["idx"] for x in d["sentences"]] == [0, 1] and d["text"]["n"] == 2
 

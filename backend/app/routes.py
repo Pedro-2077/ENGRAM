@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import ai, schemas, srs
+from .media import url as media_url
 from .config import settings
 from .db import get_db
 from .models import Attempt, Essay, EssayAttempt, Flashcard, Materia, Question, Source, User
@@ -194,7 +195,7 @@ def _card_out(c: Flashcard, title: str = "") -> dict:
                 back=c.back, due=c.due, reps=c.reps, intervals=srs.preview_intervals(c),
                 origin=c.origin or "ia", interval_days=c.interval_days,
                 front_html=c.front_html or "", back_html=c.back_html or "", deck=c.deck or "",
-                media={k: {"id": v, "url": f"/api/media/{v}"} for k, v in json.loads(c.media_json or "{}").items()})
+                media={k: {"id": v, "url": media_url(v)} for k, v in json.loads(c.media_json or "{}").items()})
 
 
 def _card_title(db: Session, c: Flashcard) -> str:
