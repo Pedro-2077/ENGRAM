@@ -1408,6 +1408,37 @@ def sentence_split(sid: int, body: SplitIn, db: Session = Depends(get_db), user:
     return dict(text=_text_out(db, t), sentences=[_sent_out(r) for r in rows])
 
 
+class InsertIn(BaseModel):
+    at: int = Field(ge=0)             # posição da frase nova (0 = antes da primeira)
+    en: str = Field(max_length=2000)
+    pt: str = Field("", max_length=2000)
+
+
+@router.post("/texts/{tid}/sentences")
+def sentence_insert(tid: int, body: InsertIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Põe uma frase nova no texto (uma que o PDF pulou, por exemplo). Dá para desfazer."""
+    t = _own_text(db, user, tid)
+    en = re.sub(r"\s+", " ", body.en).strip()
+    pt = re.sub(r"\s+", " ", body.pt).strip()
+    if not en:
+        raise HTTPException(422, "Escreva a frase em inglês.")
+    rows = _rows(db, t)
+    at = min(body.at, len(rows))
+    stale = _keep_undo(db, t)
+    for r in rows[at:]:
+        r.idx += 1
+    first = at == 0 and rows
+    db.add(EnSentence(text_id=t.id, idx=at, en=en, pt=pt, pt_src="voce" if pt else "", words_json="{}", aud="", map_json="{}",
+                      par=bool(rows[0].par) if first else False))
+    if first:
+        rows[0].par = False
+    db.flush()
+    out = _reindex(db, t)
+    db.commit()
+    media_mod.drop_unused(db, stale)
+    return dict(text=_text_out(db, t), sentences=[_sent_out(r) for r in out])
+
+
 @router.delete("/sentences/{sid}")
 def sentence_delete(sid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     s, t = _own_sentence(db, user, sid)

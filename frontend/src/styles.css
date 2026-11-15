@@ -1166,3 +1166,11 @@ body.has-ap .main{padding-bottom:120px}
 .ax-tfh{display:flex;align-items:center;gap:6px}
 .ax-back{width:36px;height:36px;margin-left:-8px;border:0;border-radius:10px;background:transparent;color:var(--tx);display:inline-grid;place-items:center;cursor:pointer}
 .ax-back:hover{background:var(--s2)}
+
+.ex-gap{gap:6px}
+.ex-addend{margin:8px 12px 4px;align-self:flex-start;display:inline-flex;align-items:center;gap:6px;border:1px dashed var(--bd);background:transparent;color:var(--mu);font:inherit;font-size:13px;border-radius:99px;padding:5px 12px;cursor:pointer}
+.ex-addend:hover{color:var(--act);border-color:var(--ac)}
+.ex-add .en-pv li.ctx .e{color:var(--mu);font-weight:400}
+.ex-add .en-pv li.nw{border-left:3px solid var(--ac);padding-left:9px;margin-left:-12px;padding-right:0}
+.ex-add .en-pv li.nw i{color:var(--mu);font-weight:400}
+.ex-add .field.bad{border-color:var(--dg)}

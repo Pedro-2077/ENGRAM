@@ -284,6 +284,21 @@ def test_undo_merge_split_delete(client, auth):
     assert len(r["sentences"]) == 3
 
 
+
+def test_nova_frase_entre_duas_no_comeco_e_no_fim(client, auth):
+    t = client.post("/api/en/texts", json={"title": "N", "text": "One two. Five six."}, headers=auth).json()["text"]
+    u = f"/api/en/texts/{t['id']}/sentences"
+    r = client.post(u, json={"at": 1, "en": "  Three   four. ", "pt": "Três quatro."}, headers=auth).json()
+    assert [x["en"] for x in r["sentences"]] == ["One two.", "Three four.", "Five six."]
+    assert r["sentences"][1]["pt"] == "Três quatro." and r["text"]["n"] == 3
+    r = client.post(u, json={"at": 0, "en": "Zero."}, headers=auth).json()
+    assert r["sentences"][0]["en"] == "Zero." and r["sentences"][0]["pt"] == ""
+    r = client.post(u, json={"at": 99, "en": "Seven."}, headers=auth).json()
+    assert r["sentences"][-1]["en"] == "Seven." and len(r["sentences"]) == 5
+    assert client.post(u, json={"at": 1, "en": "   "}, headers=auth).status_code == 422
+    r = client.post(f"/api/en/texts/{t['id']}/undo", headers=auth).json()
+    assert len(r["sentences"]) == 4  # Desfazer tira a última frase nova
+
 def test_collections(client, auth):
     a = client.post("/api/en/texts", json={"title": "L1", "text": "One two. Three four."}, headers=auth).json()["text"]
     b = client.post("/api/en/texts", json={"title": "L2", "text": "Five six. Seven eight."}, headers=auth).json()["text"]

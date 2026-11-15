@@ -339,6 +339,7 @@ export const api = {
   enUndo: (id: number) => req<{ text: EnText; sentences: EnSentence[] }>("/en/texts/" + id + "/undo", { method: "POST" }),
   enMerge: (sid: number) => req<{ text: EnText; sentences: EnSentence[] }>("/en/sentences/" + sid + "/merge", { method: "POST" }),
   enSplit: (sid: number, en_at: number, pt_at: number | null) => req<{ text: EnText; sentences: EnSentence[] }>("/en/sentences/" + sid + "/split", { method: "POST", body: JSON.stringify({ en_at, pt_at }) }),
+  enInsert: (tid: number, at: number, en: string, pt: string) => req<{ text: EnText; sentences: EnSentence[] }>("/en/texts/" + tid + "/sentences", { method: "POST", body: JSON.stringify({ at, en, pt }) }),
   enDelSentence: (sid: number) => req<{ text: EnText; sentences: EnSentence[] }>("/en/sentences/" + sid, { method: "DELETE" }),
   enRetranslate: (sid: number) => req<EnSentence>("/en/sentences/" + sid + "/retranslate", { method: "POST" }),
   enPrepare: (id: number, idx: number) => req<EnSentence[]>("/en/texts/" + id + "/prepare", { method: "POST", body: JSON.stringify({ idx }) }),

@@ -13,6 +13,7 @@ const LINK = "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0
 const MIC = "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3";
 const WARN = "M12 3 2 20h20z M12 10v4 M12 17v.01";
 const JOIN = "M12 4v10 M7.5 9.5 12 14l4.5-4.5 M5 19h14";
+const PLUS = "M12 5v14 M5 12h14";
 const INFO = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 11v5.5 M12 7.6v.4";
 const WHY = {
   frase: "O texto, a tradução e o seu áudio desta frase.",
@@ -87,6 +88,10 @@ export function InglesEditar({ id, idx, des }: { id: number; idx: number; des?: 
   const [menu, setMenu] = useState(-1);
   const [split, setSplit] = useState<{ ge: number; gp: number } | null>(null);
   const [del, setDel] = useState<EnSentence | null>(null);
+  const [add, setAdd] = useState<number | null>(null); // posição da frase nova
+  const [nen, setNen] = useState("");
+  const [npt, setNpt] = useState("");
+  const [addE, setAddE] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ msg: string; undo: boolean } | null>(null);
   const [how, setHow] = useState(false);
@@ -159,7 +164,7 @@ export function InglesEditar({ id, idx, des }: { id: number; idx: number; des?: 
   const goTo = async (i: number) => {
     if (!sents || i < 0 || i >= n) return;
     await flush();
-    setSel(i); setMenu(-1); setSplit(null); setMv("det"); setHow(false);
+    setSel(i); setMenu(-1); setSplit(null); setAdd(null); setMv("det"); setHow(false);
     if (save !== "err") setSave("");
   };
   const toTab = async (t: typeof tab) => { if (t !== "frase") await saveText(); setTab(t); setHow(false); };
@@ -171,7 +176,7 @@ export function InglesEditar({ id, idx, des }: { id: number; idx: number; des?: 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest("textarea, input, [contenteditable]") || del || split || document.querySelector(".overlay")) return;
+      if (t.closest("textarea, input, [contenteditable]") || del || split || add !== null || document.querySelector(".overlay")) return;
       if (e.key === "ArrowDown") { e.preventDefault(); goTo(sel + 1); }
       if (e.key === "ArrowUp") { e.preventDefault(); goTo(sel - 1); }
     };
@@ -191,7 +196,7 @@ export function InglesEditar({ id, idx, des }: { id: number; idx: number; des?: 
   const apply = (r: { text: EnText; sentences: EnSentence[] }, focus: number) => {
     window.clearTimeout(timer.current); window.clearTimeout(mapTimer.current);
     const k = Math.max(0, Math.min(r.sentences.length - 1, focus));
-    setText(r.text); setSents(r.sentences); setSel(k); setSplit(null); setMenu(-1);
+    setText(r.text); setSents(r.sentences); setSel(k); setSplit(null); setAdd(null); setMenu(-1);
     setEn(r.sentences[k]?.en || ""); setPt(r.sentences[k]?.pt || ""); // as frases mudaram: o rascunho recomeça delas
   };
   const structural = async (f: () => Promise<{ text: EnText; sentences: EnSentence[] }>, msg: string, focus: number) => {
@@ -211,6 +216,19 @@ export function InglesEditar({ id, idx, des }: { id: number; idx: number; des?: 
     const w = sents[i].en.split(/\s+/).filter(Boolean), p = sents[i].pt.split(/\s+/).filter(Boolean);
     if (w.length < 2) { say("A frase precisa ter pelo menos duas palavras para dividir."); return; }
     setSplit({ ge: Math.max(0, Math.floor(w.length / 2) - 1), gp: Math.max(0, Math.floor(p.length / 2) - 1) });
+  };
+
+  const openAdd = async (at: number) => {
+    if (!sents) return;
+    await flush();
+    setMenu(-1); setSplit(null); setHow(false); setNen(""); setNpt(""); setAddE(false);
+    setSel(Math.max(0, Math.min(n - 1, at === 0 ? 0 : at - 1))); setAdd(at); setMv("det");
+  };
+  const doAdd = () => {
+    if (add === null) return;
+    if (!nen.trim()) { setAddE(true); return; }
+    const at = add;
+    structural(() => api.enInsert(id, at, nen, npt), `Frase ${at + 1} adicionada`, at);
   };
 
   if (err) return (
@@ -246,6 +264,8 @@ export function InglesEditar({ id, idx, des }: { id: number; idx: number; des?: 
               <button type="button" className="more ex-more" aria-label={`Mais ações da frase ${i + 1}`} aria-haspopup="menu" aria-expanded={menu === i} disabled={busy} onClick={() => setMenu(menu === i ? -1 : i)}>⋯</button>
               {menu === i && (
                 <div className="menu ex-menu" role="menu">
+                  {i === 0 && <button role="menuitem" onClick={() => openAdd(0)}>Nova frase acima</button>}
+                  <button role="menuitem" onClick={() => openAdd(i + 1)}>Nova frase abaixo<span className="mu">para uma que faltou</span></button>
                   {i < n - 1 && <button role="menuitem" onClick={() => join(i)}>Juntar com a de baixo<span className="mu">vira uma frase só</span></button>}
                   <button role="menuitem" onClick={() => { setMenu(-1); openSplit(i); }}>Dividir em duas...</button>
                   <button role="menuitem" className="dg" disabled={n <= 1} onClick={() => { setMenu(-1); setDel(x); }}>Apagar frase...</button>
@@ -253,9 +273,10 @@ export function InglesEditar({ id, idx, des }: { id: number; idx: number; des?: 
               )}
             </span>
           </div>
-          {!mob && filter === "all" && i < n - 1 && <div className="ex-gap"><button type="button" className="ex-join" disabled={busy} onClick={() => join(i)}><Ico d={JOIN} s={13} />Juntar com a de baixo</button></div>}
+          {!mob && filter === "all" && i < n - 1 && <div className="ex-gap"><button type="button" className="ex-join" disabled={busy} onClick={() => join(i)}><Ico d={JOIN} s={13} />Juntar com a de baixo</button><button type="button" className="ex-join" disabled={busy} onClick={() => openAdd(i + 1)}><Ico d={PLUS} s={13} />Frase nova aqui</button></div>}
         </div>
       ))}
+      {filter === "all" && <button type="button" className="ex-addend" disabled={busy} onClick={() => openAdd(n)}><Ico d={PLUS} s={14} />Nova frase no fim</button>}
       {!shown.length && <p className="mu ex-empty">Nenhuma frase aqui. Tudo certo neste filtro.</p>}
     </div>
   );
@@ -271,15 +292,33 @@ export function InglesEditar({ id, idx, des }: { id: number; idx: number; des?: 
 
   const detail = (
     <section className="panel ex-det" aria-label="Frase escolhida">
-      {mob && <div className="ex-mh"><button type="button" className="lk ex-bk" onClick={async () => { await flush(); setMv("list"); setSplit(null); }}><Ico d={IC.chL} s={16} />Todas as frases</button><span className={"ex-sv" + (save === "saved" ? " ok" : save === "err" ? " er" : "")} role="status">{saveTxt}</span></div>}
-      <div className="ex-dh">
+      {mob && <div className="ex-mh"><button type="button" className="lk ex-bk" onClick={async () => { await flush(); setMv("list"); setSplit(null); setAdd(null); }}><Ico d={IC.chL} s={16} />Todas as frases</button><span className={"ex-sv" + (save === "saved" ? " ok" : save === "err" ? " er" : "")} role="status">{saveTxt}</span></div>}
+      {add === null && <div className="ex-dh">
         <button type="button" className="more boxed" aria-label="Frase anterior" disabled={sel === 0 || m.running} onClick={() => goTo(sel - 1)}><Ico d={IC.chL} s={18} /></button>
         <span className="mono">FRASE {sel + 1} DE {n}</span>
         <button type="button" className="more boxed" aria-label="Próxima frase" disabled={sel >= n - 1 || m.running} onClick={() => goTo(sel + 1)}><Ico d={IC.chR} s={18} /></button>
         {!mob && <span className={"ex-sv" + (save === "saved" ? " ok" : save === "err" ? " er" : "")} role="status">{saveTxt}</span>}
-      </div>
+      </div>}
       {save === "err" && saveErr && <div className="en-er" role="alert"><Ico d={WARN} s={16} /><div>{saveErr}</div><button className="btn2" onClick={flush}>Tentar de novo</button></div>}
-      {split ? (
+      {add !== null ? (
+        <div className="stack ex-add" style={{ gap: 12 }}>
+          <h2 style={{ margin: 0, fontSize: 18 }}>Nova frase</h2>
+          <div className="en-pv"><span className="mono">VAI FICAR</span><ol>
+            {add > 0 && <li className="ctx"><span className="e" lang="en">{add}. {sents[add - 1].en}</span></li>}
+            <li className="nw"><span className="e" lang="en">{add + 1}. {nen.trim() || <i>a frase nova</i>}</span>{npt.trim() && <span className="p">{npt.trim()}</span>}</li>
+            {add < n && <li className="ctx"><span className="e" lang="en">{add + 2}. {sents[add].en}</span></li>}
+          </ol></div>
+          <label className="cm-lbl"><span>Inglês</span><textarea className={"field en-ta" + (addE ? " bad" : "")} rows={2} lang="en" autoFocus value={nen} aria-invalid={addE}
+            onChange={(e) => { setNen(e.target.value); if (e.target.value.trim()) setAddE(false); }} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) doAdd(); }} />
+            {addE && <span className="hnt2">Escreva a frase em inglês.</span>}</label>
+          <label className="cm-lbl"><span>Tradução <span className="cm-opt">(opcional)</span></span><textarea className="field en-ta" rows={2} value={npt} placeholder="Escreva a tradução ou deixe vazio" onChange={(e) => setNpt(e.target.value)} /></label>
+          <p className="mu" style={{ margin: 0, fontSize: 13 }}>Depois de adicionar, você coloca o áudio, liga as palavras e marca destaques, como nas outras frases.</p>
+          <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
+            <button type="button" className="btn2" disabled={busy} onClick={() => setAdd(null)}>Cancelar</button>
+            <button type="button" className="btn" disabled={busy} onClick={doAdd}>{busy ? "Adicionando..." : "Adicionar frase"}</button>
+          </div>
+        </div>
+      ) : split ? (
         <div className="stack" style={{ gap: 12 }}>
           <h2 style={{ margin: 0, fontSize: 18 }}>Dividir frase</h2>
           <p className="mu" style={{ margin: 0, fontSize: 13.5 }}>Toque entre as palavras onde a primeira parte termina{pw.length > 1 ? ", no inglês e na tradução" : ""}.</p>
