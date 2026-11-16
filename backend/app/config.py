@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     nvidia_models: list[str] = ["nvidia/nemotron-3-super-120b-a12b", "openai/gpt-oss-20b", "z-ai/glm-5.3"]
     max_source_chars: int = 150000
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # e-mail: com BREVO_API_KEY o envio é de verdade pelo Brevo; sem ela, o e-mail só fica salvo em backend/outbox
+    brevo_api_key: str = ""
+    email_from: str = ""
+    email_from_name: str = "Engram"
+    app_url: str = ""  # endereço do app nos links dos e-mails (ex.: https://engram.app); vazio usa o da própria requisição
 
 
 settings = Settings()

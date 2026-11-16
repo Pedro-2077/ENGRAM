@@ -11,6 +11,8 @@ type Props = {
   theme: Theme;
   setTheme: (t: Theme) => void;
   ThemePicker: (p: { theme: Theme; setTheme: (t: Theme) => void }) => JSX.Element;
+  reset?: string; // chave do link "Esqueci a senha" (vem do e-mail)
+  onResetDone?: () => void;
 };
 
 const MAIL = "M4 6h16v12H4z M4 7l8 6 8-6";
@@ -55,7 +57,7 @@ const isMany = (e: unknown) => /^Muitas tentativas/.test((e as Error)?.message |
 const isExp = (e: unknown) => /^O tempo para digitar/.test((e as Error)?.message || "");
 const Spin = () => <span className="spin" style={{ display: "inline-flex" }}>{ic(P.SPIN, 16)}</span>;
 
-export function Login({ onDone, theme, setTheme, ThemePicker }: Props) {
+export function Login({ onDone, theme, setTheme, ThemePicker, reset = "", onResetDone }: Props) {
   const [up, setUp] = useState(false);
   const [done, setDone] = useState<"" | "in" | "up">("");
   const [show, setShow] = useState(false);
@@ -72,6 +74,23 @@ export function Login({ onDone, theme, setTheme, ThemePicker }: Props) {
   const [tfe, setTfe] = useState<"" | "bad" | "exp">("");
   const tfRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (tf) tfRef.current?.focus(); }, [tf]);
+  // esqueci a senha: pedir o link (ask), link enviado (sent), criar a senha nova pelo link (new)
+  const [fg, setFg] = useState<"" | "ask" | "sent" | "new">(reset ? "new" : "");
+  const [fmail, setFmail] = useState("");
+  const [fBusy, setFBusy] = useState(false);
+  const [fErr, setFErr] = useState<"" | "conn" | "many">("");
+  const [cool, setCool] = useState(0);
+  useEffect(() => { if (cool <= 0) return; const t = window.setTimeout(() => setCool(cool - 1), 1000); return () => window.clearTimeout(t); }, [cool]);
+  const [rs, setRs] = useState<"check" | "ok" | "bad" | "conn" | "done">("check");
+  const [ru, setRu] = useState({ username: "", name: "" });
+  const [npw, setNpw] = useState("");
+  const [ncp, setNcp] = useState("");
+  const [nErr, setNErr] = useState("");
+  const [nBusy, setNBusy] = useState(false);
+  const checkReset = () => { setRs("check"); api.resetCheck(reset).then((r) => { setRu(r); setRs("ok"); }).catch((x) => setRs(isNet(x) ? "conn" : "bad")); };
+  useEffect(() => { if (reset) checkReset(); }, [reset]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fmRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (fg === "ask") fmRef.current?.focus(); }, [fg]);
   // criar
   const [name, setName] = useState("");
   const [un, setUn] = useState("");
@@ -167,6 +186,42 @@ export function Login({ onDone, theme, setTheme, ThemePicker }: Props) {
     }
     setUpBusy(false);
   }
+  function openForgot() {
+    const v = id.trim();
+    if (!fmail && v.includes("@") && !v.startsWith("@")) setFmail(v);
+    setFErr(""); setFg("ask");
+  }
+  async function submitForgot(e?: FormEvent) {
+    e?.preventDefault();
+    if (!EMAIL_OK.test(fmail.trim()) || fBusy) return;
+    setFErr(""); setFBusy(true);
+    try { await api.forgot(fmail.trim()); setFg("sent"); setCool(60); }
+    catch (x) { if (isMany(x)) { setManyMsg((x as Error).message); setFErr("many"); } else setFErr(isNet(x) ? "conn" : "many"); }
+    setFBusy(false);
+  }
+  function leaveReset(to: "" | "ask") {
+    onResetDone?.();
+    setNpw(""); setNcp(""); setNErr(""); setRs("check");
+    if (to === "") { setId(ru.username ? "@" + ru.username : id); setPw(""); setInErr(""); }
+    setFg(to);
+  }
+  const { lv: nlv, why: nwhy } = pwLevel(npw, [ru.name, ru.username]);
+  const non = nlv === "short" ? (npw ? 1 : 0) : nlv === "weak" ? 1 : nlv === "mid" ? 2 : 3;
+  const nmism = ncp.length > 0 && ncp !== npw;
+  const canNew = (nlv === "mid" || nlv === "strong") && ncp === npw && !nBusy;
+  async function submitNew(e: FormEvent) {
+    e.preventDefault();
+    if (!canNew) return;
+    setNErr(""); setNBusy(true);
+    try { await api.resetPassword(reset, npw); setRs("done"); }
+    catch (x) {
+      const m = (x as Error).message || "";
+      if (isNet(x)) setNErr("Sem internet, ou o servidor está fora do ar agora. A senha não mudou. Tente de novo em instantes.");
+      else if (/^Esse link não vale/.test(m)) setRs("bad");
+      else setNErr(m);
+    }
+    setNBusy(false);
+  }
   const ptype = show ? "text" : "password";
   const eye = (
     <button type="button" aria-label={show ? "Esconder a senha" : "Mostrar a senha"} onClick={() => setShow(!show)}>{ic(show ? P.EYEOFF : P.EYE)} <span>{show ? "Esconder" : "Mostrar"}</span></button>
@@ -177,7 +232,62 @@ export function Login({ onDone, theme, setTheme, ThemePicker }: Props) {
     <div className="axw">
       <div className={"ax-card" + (up ? " on" : "")}>
         <div className="ax-fw">
-          {tf ? (
+          {fg === "new" ? (
+          <form className="ax-fm ax-fin ax-tf" onSubmit={submitNew} noValidate>
+            {rs === "done" ? (
+              <div className="ax-ok" role="status">
+                <span className="ck">{ic(P.CHK, 30)}</span>
+                <h1 className="ax-h" style={{ fontSize: 26 }}>Senha nova salva</h1>
+                <p className="ax-sub" style={{ margin: 0 }}>Por segurança, saímos de todos os aparelhos. Entre com a senha nova.</p>
+                <button type="button" className="btn block" onClick={() => leaveReset("")}>Entrar</button>
+              </div>
+            ) : (<>
+            <div className="ax-tfh"><button type="button" className="ax-back" aria-label="Voltar para entrar" onClick={() => leaveReset("")}>{ic(P.BACK, 20)}</button><h1 className="ax-h" style={{ fontSize: 26 }}>Senha nova</h1></div>
+            {rs === "check" && <p className="ax-sub ax-wait" style={{ margin: 0 }}><Spin /> Conferindo o link...</p>}
+            {rs === "bad" && <><Fbox title="Esse link não vale mais" body="Ele vence em 30 minutos e só funciona uma vez. Peça outro, que chega na hora." /><button type="button" className="btn block" onClick={() => leaveReset("ask")}>Pedir outro link</button></>}
+            {rs === "conn" && <><Fbox title="Não deu para falar com o servidor" body="Sem internet, ou o servidor está fora do ar agora. Tente de novo em instantes." /><button type="button" className="btn block" onClick={checkReset}>Tentar de novo</button></>}
+            {rs === "ok" && <>
+              <p className="ax-sub" style={{ margin: 0 }}>Para a conta <b style={{ fontFamily: "var(--fm)" }}>@{ru.username}</b>.</p>
+              <label className="axl"><span className="mono">SENHA NOVA</span>
+                <div className="axf">{ic(P.LOCK)}<input aria-label="Senha nova" type={ptype} autoComplete="new-password" autoFocus placeholder={`${PW_MIN} caracteres ou mais`} value={npw} onChange={(e) => { setNpw(e.target.value); setNErr(""); }} />{eye}</div></label>
+              <div className="stack ax-pq" style={{ gap: 6, marginTop: -6 }}>
+                <div className="pqbar" aria-hidden="true">{[0, 1, 2].map((i) => <span key={i} className={i < non ? (nlv === "short" || nlv === "weak" ? "bad" : "on") : ""} />)}</div>
+                <div className={"hnt" + ((nlv === "short" && npw) || nlv === "weak" ? " bd" : nlv === "strong" ? " gd" : "")} aria-live="polite">{nlv === "strong" && ic(P.CHK, 14)}{nlv === "weak" && ic(P.BADP, 14)}<span>{pwHint(npw, nlv, nwhy)}</span></div>
+              </div>
+              <label className="axl"><span className="mono">CONFIRMAR SENHA</span>
+                <div className={"axf" + (nmism ? " er" : ncp && !nmism ? " gd" : "")}>{ic(P.LOCK)}<input aria-label="Confirmar senha nova" type={ptype} autoComplete="new-password" placeholder="Repita a senha" value={ncp} onChange={(e) => setNcp(e.target.value)} /></div></label>
+              {nmism && <div className="hnt bd" style={{ marginTop: -8 }}>{ic(P.BADP, 14)}<span>As senhas não são iguais.</span></div>}
+              {ncp && !nmism && <div className="hnt gd" style={{ marginTop: -8 }}>{ic(P.CHK, 14)}<span>Senhas iguais</span></div>}
+              {nErr && <Fbox title="Não deu para salvar" body={nErr} />}
+              <button className="btn block" disabled={!canNew}>{nBusy ? <><Spin /> Salvando...</> : "Salvar senha nova"}</button>
+              <p className="mu ax-note">Ao salvar, você sai de todos os aparelhos.</p>
+            </>}
+            </>)}
+          </form>
+          ) : fg ? (
+          <form className="ax-fm ax-fin ax-tf" onSubmit={submitForgot} noValidate>
+            <div className="ax-tfh"><button type="button" className="ax-back" aria-label="Voltar para entrar" onClick={() => setFg("")}>{ic(P.BACK, 20)}</button><h1 className="ax-h" style={{ fontSize: 26 }}>{fg === "sent" ? "Confira seu e-mail" : "Esqueci a senha"}</h1></div>
+            {fg === "ask" ? <>
+              <p className="ax-sub" style={{ margin: 0 }}>Digite o e-mail da sua conta. Mandamos um link para criar uma senha nova.</p>
+              <label className="axl"><span className="mono">E-MAIL</span>
+                <div className="axf">{ic(MAIL)}<input ref={fmRef} aria-label="E-mail da conta" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} placeholder="voce@email.com" value={fmail} onChange={(e) => { setFmail(e.target.value); setFErr(""); }} /></div></label>
+              {fErr === "conn" && <Fbox title="Não deu para falar com o servidor" body="Sem internet, ou o servidor está fora do ar agora. Nada foi enviado. Tente de novo em instantes." />}
+              {fErr === "many" && <Fbox title="Muitos pedidos seguidos" body={manyMsg || "Por segurança, espere alguns minutos e tente de novo."} />}
+              <button className="btn block" disabled={!EMAIL_OK.test(fmail.trim()) || fBusy}>{fBusy ? <><Spin /> Enviando...</> : "Enviar link"}</button>
+            </> : <>
+              <div className="ax-sent"><span className="ck">{ic(MAIL, 26)}</span>
+                <p>Se existir uma conta com <b>{fmail.trim()}</b>, o link chega em instantes. Ele vale 30 minutos.</p></div>
+              <p className="mu ax-note">Não chegou? Olhe também o spam e a aba Promoções.</p>
+              {fErr === "conn" && <Fbox title="Não deu para falar com o servidor" body="Sem internet, ou o servidor está fora do ar agora. Tente de novo em instantes." />}
+              {fErr === "many" && <Fbox title="Muitos pedidos seguidos" body={manyMsg || "Por segurança, espere alguns minutos e tente de novo."} />}
+              <button type="button" className="btn block" onClick={() => setFg("")}>Voltar para entrar</button>
+              <div className="row ax-sentr">
+                <button type="button" className="lk" disabled={cool > 0 || fBusy} onClick={() => submitForgot()}>{fBusy ? "Reenviando..." : cool > 0 ? `Reenviar em ${cool} s` : "Reenviar o link"}</button>
+                <button type="button" className="lk" onClick={() => { setFErr(""); setFg("ask"); }}>Usar outro e-mail</button>
+              </div>
+            </>}
+          </form>
+          ) : tf ? (
           <form className="ax-fm ax-fin ax-tf" onSubmit={submitTf} noValidate>
             <div className="ax-tfh"><button type="button" className="ax-back" aria-label="Voltar para entrar" onClick={backTf}>{ic(P.BACK, 20)}</button><h1 className="ax-h" style={{ fontSize: 26 }}>Duas etapas</h1></div>
             <p className="ax-sub" style={{ margin: 0 }}>{tf === "backup" ? "Digite um dos seus códigos de reserva. Cada um vale uma vez." : "Abra o seu app autenticador e digite o código de 6 dígitos."}</p>
@@ -199,6 +309,7 @@ export function Login({ onDone, theme, setTheme, ThemePicker }: Props) {
                 <div className={"axf" + (inErr === "cred" ? " er" : "")}>{ic(MAIL)}<input aria-label="E-mail ou @usuário" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="voce@email.com ou @usuario" value={id} onChange={(e) => { setId(e.target.value); setInErr(""); }} /></div></label>
               <label className="axl"><span className="mono">SENHA</span>
                 <div className={"axf" + (inErr === "cred" ? " er" : "")}>{ic(P.LOCK)}<input aria-label="Senha" type={ptype} autoComplete="current-password" placeholder="Sua senha" value={pw} onChange={(e) => { setPw(e.target.value); setInErr(""); }} />{eye}</div></label>
+              <button type="button" className="lk ax-fgl" onClick={openForgot}>Esqueci a senha</button>
               {inErr === "cred" && <Fbox title="E-mail, @usuário ou senha incorretos" body="Confira os dados e tente de novo. Por segurança, não dizemos qual dos dois está errado." />}
               {inErr === "conn" && <Fbox title="Não deu para falar com o servidor" body="Sem internet, ou o servidor está fora do ar agora. Seus dados não foram afetados. Tente de novo em instantes." />}
               {inErr === "many" && <Fbox title="Entrar pausado por segurança" body={manyMsg} />}

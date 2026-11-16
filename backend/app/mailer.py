@@ -1,6 +1,11 @@
-"""E-mails do app. Por enquanto só grava o HTML na pasta backend/outbox (e avisa no log); o envio de verdade vem depois."""
+"""E-mails do app. Com BREVO_API_KEY no .env, envia de verdade pelo Brevo; sem ela (no seu PC, nos testes),
+só grava o HTML na pasta backend/outbox e avisa no log, para dar para abrir e conferir."""
+import html as _html
+import json
 import logging
 import re
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -8,7 +13,29 @@ log = logging.getLogger("engram.mail")
 OUTBOX = Path(__file__).resolve().parents[1] / "outbox"
 
 
-def send(to: str, subject: str, html: str) -> None:
+BREVO_URL = "https://api.brevo.com/v3/smtp/email"
+
+
+def send(to: str, subject: str, html: str) -> bool:
+    """Nunca derruba quem chamou: se o envio falhar, só registra no log e devolve False."""
+    from .config import settings
+    if settings.brevo_api_key:
+        body = {"sender": {"name": settings.email_from_name or "Engram", "email": settings.email_from},
+                "to": [{"email": to}], "subject": subject, "htmlContent": html}
+        req = urllib.request.Request(BREVO_URL, data=json.dumps(body).encode(), method="POST", headers={
+            "api-key": settings.brevo_api_key, "accept": "application/json", "content-type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return 200 <= r.status < 300
+        except (urllib.error.URLError, OSError) as e:
+            detail = e.read().decode("utf-8", "replace")[:300] if isinstance(e, urllib.error.HTTPError) else str(e)
+            log.error("Brevo não enviou o e-mail (%s): %s", subject, detail)
+            return False
+    _save(to, subject, html)
+    return True
+
+
+def _save(to: str, subject: str, html: str) -> None:
     OUTBOX.mkdir(exist_ok=True)
     name = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + re.sub(r"[^a-z0-9]+", "-", to.lower())[:30] + ".html"
     (OUTBOX / name).write_text(f"<!-- Para: {to} | Assunto: {subject} -->\n{html}", encoding="utf-8")
@@ -47,3 +74,23 @@ def deletion_email(name: str, username: str, purge: datetime, restore_url: str, 
 <tr><td style="padding:16px 26px;background:#FAF9FF;border-top:1px solid #EEEDF5;font-size:12px;line-height:1.5;color:#8A86A3">Você recebeu este e-mail porque a exclusão da conta foi pedida em {where}. Este é um aviso automático, não responda.</td></tr>
 </table></div>"""
     return f"Sua conta do Engram será apagada em {data.rsplit(' de ', 1)[0]}", html
+
+
+def _shell(inner: str, foot: str) -> str:
+    return f"""<div style="background:#ECEAF6;padding:24px;font-family:Inter,Arial,sans-serif">
+<table role="presentation" style="max-width:560px;width:100%;margin:0 auto;background:#fff;border-radius:14px;border-collapse:collapse;overflow:hidden">
+<tr><td style="padding:22px 26px;border-bottom:1px solid #EEEDF5"><span style="display:inline-block;width:30px;height:30px;line-height:36px;text-align:center;border-radius:9px;background:#6D5BF6;vertical-align:middle">{_i("M4 17l5-6 4 3 7-9", "#fff")}</span>
+<span style="font-weight:700;letter-spacing:.18em;font-size:14px;color:#1B1830;vertical-align:middle;margin-left:8px">ENGRAM</span></td></tr>
+<tr><td style="padding:26px">{inner}</td></tr>
+<tr><td style="padding:16px 26px;background:#FAF9FF;border-top:1px solid #EEEDF5;font-size:12px;line-height:1.5;color:#8A86A3">{foot}</td></tr>
+</table></div>"""
+
+
+def reset_email(name: str, username: str, url: str, minutes: int, where: str) -> tuple[str, str]:
+    n, u, href = _html.escape(name), _html.escape(username), _html.escape(url, quote=True)
+    inner = f"""<h2 style="margin:0 0 8px;font-size:22px;color:#1B1830">Criar uma senha nova</h2>
+<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#5E5A78">Oi, {n}. Recebemos um pedido para criar uma senha nova na conta <b style="color:#1B1830">@{u}</b>.</p>
+<a href="{href}" style="display:inline-block;background:#6D5BF6;color:#fff;font-weight:600;font-size:15px;padding:13px 22px;border-radius:12px;text-decoration:none">Criar senha nova</a>
+<p style="margin:10px 0 20px;font-size:12.5px;color:#6B6788">O link vale {minutes} minutos e só funciona uma vez.</p>
+<div style="border-top:1px solid #EEEDF5;padding-top:16px"><b style="font-size:14px;color:#1B1830">Não foi você?</b><br><span style="font-size:13.5px;line-height:1.55;color:#5E5A78">Pode ignorar este e-mail. A sua senha continua a mesma e ninguém entra sem ela.</span></div>"""
+    return "Criar uma senha nova no Engram", _shell(inner, f"Você recebeu este e-mail porque alguém pediu uma senha nova em {_html.escape(where)}. Este é um aviso automático, não responda.")

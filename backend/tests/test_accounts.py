@@ -254,3 +254,54 @@ def test_senha_fraca_nao_cria_conta(client):
         r = client.post("/api/auth/register", json={**base, "password": pw})
         assert r.status_code == 422 and msg in r.json()["detail"], pw
     assert client.post("/api/auth/register", json={**base, "password": "Minha estante azul 7"}).status_code == 200
+
+
+def test_esqueci_a_senha(client, tmp_path, monkeypatch):
+    import re as _re
+    from app import mailer
+    monkeypatch.setattr(mailer, "OUTBOX", tmp_path)
+    h, me = reg(client, "Bia", "bia", "bia@x.com")
+    # e-mail sem conta: mesma resposta, nenhum e-mail sai
+    assert client.post("/api/auth/forgot", json={"email": "ninguem@x.com"}).json() == {"ok": True}
+    assert list(tmp_path.glob("*.html")) == []
+    assert client.post("/api/auth/forgot", json={"email": "nao-e-email"}).status_code == 422
+    assert client.post("/api/auth/forgot", json={"email": "BIA@x.com "}).json() == {"ok": True}
+    mail = list(tmp_path.glob("*.html"))
+    assert len(mail) == 1
+    html = mail[0].read_text(encoding="utf-8")
+    assert "Criar senha nova" in html and "@bia" in html
+    tok = _re.search(r"\?senha=([^\"&]+)", html).group(1)
+    assert client.get("/api/auth/reset", params={"t": tok}).json()["username"] == "bia"
+    assert client.get("/api/auth/reset", params={"t": tok + "x"}).status_code == 410
+    assert client.post("/api/auth/reset", json={"t": tok, "password": "1234567890"}).status_code == 422  # muito usada
+    r = client.post("/api/auth/reset", json={"t": tok, "password": "Minha estante azul 7"})
+    assert r.status_code == 200 and r.json()["username"] == "bia"
+    assert client.get("/api/me", headers=h).status_code == 401  # saiu de todos os aparelhos
+    assert client.post("/api/auth/reset", json={"t": tok, "password": "Outra estante azul 8"}).status_code == 410  # só vale uma vez
+    assert client.post("/api/auth/login", json={"login": "bia", "password": "segredo-bem-longo"}).status_code == 401
+    assert "token" in client.post("/api/auth/login", json={"login": "bia", "password": "Minha estante azul 7"}).json()
+    # 3 pedidos por e-mail; o 4º espera
+    client.post("/api/auth/forgot", json={"email": "bia@x.com"})
+    client.post("/api/auth/forgot", json={"email": "bia@x.com"})
+    assert client.post("/api/auth/forgot", json={"email": "bia@x.com"}).status_code == 429
+
+
+def test_email_pelo_brevo(monkeypatch):
+    from app import mailer
+    from app.config import settings
+    sent = {}
+
+    class R:
+        status = 201
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake(req, timeout=0):
+        sent["url"], sent["key"], sent["body"] = req.full_url, req.get_header("Api-key"), json.loads(req.data)
+        return R()
+    monkeypatch.setattr(settings, "brevo_api_key", "chave-teste")
+    monkeypatch.setattr(settings, "email_from", "contato@exemplo.com")
+    monkeypatch.setattr(mailer.urllib.request, "urlopen", fake)
+    assert mailer.send("bia@x.com", "Oi", "<p>oi</p>") is True
+    assert sent["url"] == mailer.BREVO_URL and sent["key"] == "chave-teste"
+    assert sent["body"]["to"] == [{"email": "bia@x.com"}] and sent["body"]["sender"] == {"name": "Engram", "email": "contato@exemplo.com"}

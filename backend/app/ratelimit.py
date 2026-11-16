@@ -12,7 +12,7 @@ from fastapi import HTTPException
 
 WINDOW = 15 * 60  # as tentativas erradas contam dentro de 15 minutos
 LOCK = 15 * 60  # e, ao passar do limite, trava por 15 minutos
-LIMITS = {"login": 5, "ip": 20, "tfa": 5}
+LIMITS = {"login": 5, "ip": 20, "tfa": 5, "forgot": 3, "fip": 10}
 
 _lock = threading.Lock()
 _fails: dict[str, list[float]] = {}

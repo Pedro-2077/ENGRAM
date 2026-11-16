@@ -1174,3 +1174,15 @@ body.has-ap .main{padding-bottom:120px}
 .ex-add .en-pv li.nw{border-left:3px solid var(--ac);padding-left:9px;margin-left:-12px;padding-right:0}
 .ex-add .en-pv li.nw i{color:var(--mu);font-weight:400}
 .ex-add .field.bad{border-color:var(--dg)}
+/* esqueci a senha */
+.ax-fgl{align-self:flex-end;margin:-10px 0 -6px;padding:4px 0}
+.ax-note{font-size:12.5px;line-height:1.5;margin:0}
+.ax-wait{display:flex;align-items:center;gap:8px}
+.ax-sent{display:flex;gap:14px;align-items:flex-start;padding:14px;border:1px solid var(--bd);border-radius:14px;background:var(--s2)}
+.ax-sent p{margin:0;line-height:1.55;font-size:14.5px;word-break:break-word}
+.ax-sent .ck,.ax-ok .ck{flex:none;border-radius:99px;background:color-mix(in srgb,var(--ac) 16%,transparent);color:var(--act);display:flex;align-items:center;justify-content:center}
+.ax-sent .ck{width:44px;height:44px}
+.ax-ok{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+.ax-ok .ck{width:60px;height:60px;animation:axpop .5s var(--ez,ease) both}
+.ax-sentr{justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:-4px}
+.ax-sentr .lk:disabled{color:var(--mu);cursor:default}

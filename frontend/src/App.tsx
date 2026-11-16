@@ -97,6 +97,7 @@ function useMe2(logged: boolean) {
 
 export function App() {
   const [logged, setLogged] = useState(!!auth.token);
+  const [resetT, setResetT] = useState(() => new URLSearchParams(window.location.search).get("senha") || ""); // link do e-mail "Esqueci a senha"
   const [theme, setThemeState] = useState<Theme>(loadTheme());
   const route = useRoute();
   const [rail, setRailState] = useState<boolean>(() => { try { return localStorage.getItem(NAVKEY) !== "full"; } catch { return true; } });
@@ -116,7 +117,8 @@ export function App() {
   const setTheme = (t: Theme) => { applyTheme(t); setThemeState(t); };
   const logout = () => { api.logout().catch(() => {}); auth.clear(); clearMe(); setLogged(false); go("/"); };
 
-  if (!logged) return <><AvatarDefs /><Login onDone={() => setLogged(true)} theme={theme} setTheme={setTheme} ThemePicker={ThemePicker} /></>;
+  const resetDone = () => { window.history.replaceState(null, "", window.location.pathname + window.location.hash); setResetT(""); if (logged) { auth.clear(); clearMe(); setLogged(false); } };
+  if (!logged || resetT) return <><AvatarDefs /><Login onDone={() => setLogged(true)} theme={theme} setTheme={setTheme} ThemePicker={ThemePicker} reset={resetT} onResetDone={resetDone} /></>;
   if (me?.deletion) return <><AvatarDefs /><Excluida purgeAt={me.deletion.purge_at} onLogout={logout} /></>;
 
   const active = route.name === "caderno" ? "hoje" : ["materias", "materia", "organizar", "fonte", "pesquisar", "questoes", "escrever", "prova"].includes(route.name) ? "materias" : route.name === "ingles-texto" || route.name === "ingles-editar" || (route.name === "ingles-revisar" && !route.fromHoje) || (route.name === "estudar" && route.deck) ? "ingles" : route.name === "turmas" || route.name === "turma" ? "turmas" : route.name === "estudar" || route.name === "ingles-revisar" ? "hoje" : route.name;

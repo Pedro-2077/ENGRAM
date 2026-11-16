@@ -243,6 +243,9 @@ export const api = {
   // conta e perfil
   login: (login: string, password: string) => req<LoginOut>("/auth/login", { method: "POST", body: JSON.stringify({ login, password }) }),
   login2fa: (ticket: string, code: string) => req<SessionOut>("/auth/login/2fa", { method: "POST", body: JSON.stringify({ ticket, code }) }),
+  forgot: (email: string) => req<{ ok: boolean }>("/auth/forgot", { method: "POST", body: JSON.stringify({ email }) }),
+  resetCheck: (t: string) => req<{ username: string; name: string }>("/auth/reset?t=" + encodeURIComponent(t)),
+  resetPassword: (t: string, password: string) => req<{ ok: boolean; username: string }>("/auth/reset", { method: "POST", body: JSON.stringify({ t, password }) }),
   register: (name: string, username: string, email: string, password: string) => req<SessionOut>("/auth/register", { method: "POST", body: JSON.stringify({ name, username, email, password }) }),
   logout: () => req<{ ok: boolean }>("/auth/logout", { method: "POST" }),
   usernameFree: (u: string) => req<UserState>("/auth/username?u=" + encodeURIComponent(u)),

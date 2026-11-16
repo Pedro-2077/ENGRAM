@@ -1,9 +1,11 @@
 """Conta: cadastro, entrada (e-mail ou @usuário), perfil, amigos e segurança."""
+import hashlib
 import json
 import re
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from jose import JWTError, jwt
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -12,7 +14,8 @@ from sqlalchemy.orm import Session
 from . import mailer, profiles, pwrule, ratelimit, totp
 from .db import get_db
 from .models import Friendship, User, UserSession, UserSetting
-from .security import (GRACE_DAYS, burn_time, create_ticket, current_sid, current_user, current_user_any,
+from .config import settings
+from .security import (ALGO, GRACE_DAYS, burn_time, create_ticket, current_sid, current_user, current_user_any,
                        hash_password, open_session, read_ticket, verify_password)
 
 router = APIRouter(prefix="/api")
@@ -312,6 +315,84 @@ def change_password(body: PwIn, sid: str | None = Depends(current_sid), user: Us
     return {"ok": True, "signed_out_others": body.sign_out_others}
 
 
+# ---------- esqueci a senha ----------
+RESET_MIN = 30
+RESET_BAD = "Esse link não vale mais. Ele vence em 30 minutos e só funciona uma vez. Peça outro."
+
+
+class ForgotIn(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+
+
+class ResetIn(BaseModel):
+    t: str = Field(max_length=2000)
+    password: str = Field(min_length=1, max_length=128)
+
+
+def _pw_mark(u: User) -> str:
+    """Muda junto com a senha: depois de trocada, o link antigo para de valer (por isso ele só funciona uma vez)."""
+    return hashlib.sha256((u.password_hash or "").encode()).hexdigest()[:16]
+
+
+def _reset_user(db: Session, t: str) -> User:
+    try:
+        d = jwt.decode(t, settings.secret_key, algorithms=[ALGO])
+        u = db.get(User, int(d["sub"])) if d.get("t") == "pwr" else None
+    except (JWTError, KeyError, ValueError):
+        u = None
+    if not u or u.deleted_at or d.get("h") != _pw_mark(u):
+        raise HTTPException(410, RESET_BAD)
+    return u
+
+
+def app_base(request: Request) -> str:
+    return (settings.app_url or str(request.base_url)).rstrip("/")
+
+
+@router.post("/auth/forgot")
+def forgot(body: ForgotIn, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    """Responde igual existindo ou não a conta (assim ninguém descobre quais e-mails têm conta aqui)."""
+    email = body.email.strip().lower()
+    if not re.match(EMAIL_RE, email):
+        raise HTTPException(422, "Digite um e-mail válido.")
+    keys = ("forgot:" + email, "fip:" + _ip(request))
+    ratelimit.check(*keys)
+    u = db.scalar(select(User).where(User.email == email))
+    if u and not u.deleted_at:
+        tok = jwt.encode({"sub": str(u.id), "t": "pwr", "h": _pw_mark(u), "exp": datetime.now(timezone.utc) + timedelta(minutes=RESET_MIN)},
+                         settings.secret_key, algorithm=ALGO)
+        from .security import parse_ua
+        dev, br, _ = parse_ua(request.headers.get("user-agent", ""))
+        subject, html = mailer.reset_email(u.display_name or u.username, u.username, app_base(request) + "/?senha=" + tok,
+                                           RESET_MIN, f"um aparelho {dev} ({br})")
+        tasks.add_task(mailer.send, u.email, subject, html)  # depois da resposta: o tempo não entrega se a conta existe
+    try:
+        ratelimit.fail(*keys)  # cada pedido conta: 3 por e-mail em 15 min
+    except HTTPException:
+        pass  # este pedido já foi; o próximo é que espera
+    return {"ok": True}
+
+
+@router.get("/auth/reset")
+def reset_check(t: str = "", db: Session = Depends(get_db)):
+    u = _reset_user(db, t)
+    return {"username": u.username, "name": u.display_name or ""}
+
+
+@router.post("/auth/reset")
+def reset_password(body: ResetIn, db: Session = Depends(get_db)):
+    u = _reset_user(db, body.t)
+    bad = pwrule.problem(body.password, [u.display_name, u.username, u.email])
+    if bad:
+        raise HTTPException(422, bad)
+    u.password_hash = hash_password(body.password)
+    u.pw_changed_at = datetime.now(timezone.utc)
+    _revoke(db, u.id)  # sai de todos os aparelhos; as duas etapas continuam valendo no próximo entrar
+    db.commit()
+    ratelimit.ok("login:" + u.username, "login:" + u.email)
+    return {"ok": True, "username": u.username}
+
+
 def _revoke(db: Session, uid: int, except_sid: str | None = None, only: str | None = None) -> int:
     q = db.query(UserSession).filter(UserSession.user_id == uid, UserSession.revoked_at.is_(None))
     if only:
@@ -433,7 +514,7 @@ def delete_account(body: DeleteIn, request: Request, sid: str | None = Depends(c
     dev, br, _ = parse_ua(request.headers.get("user-agent", ""))
     purge = _aware(user.deleted_at) + timedelta(days=GRACE_DAYS)
     subject, html = mailer.deletion_email(user.display_name or user.username, user.username, purge,
-                                          str(request.base_url).rstrip("/") + "/?restaurar=1", f"um aparelho {dev} ({br})")
+                                          app_base(request) + "/?restaurar=1", f"um aparelho {dev} ({br})")
     mailer.send(user.email, subject, html)
     return me_out(db, user)
 
