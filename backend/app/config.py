@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     brevo_api_key: str = ""
     email_from: str = ""
     email_from_name: str = "Engram"
+    # quantos "porteiros" (proxies) ficam entre a internet e o servidor no deploy (ex.: Railway = 1);
+    # 0 = nenhum (no seu PC): o IP vem direto da conexão e o cabeçalho X-Forwarded-For é ignorado
+    proxy_hops: int = 0
     app_url: str = ""  # endereço do app nos links dos e-mails (ex.: https://engram.app); vazio usa o da própria requisição
 
 

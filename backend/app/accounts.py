@@ -111,6 +111,14 @@ def _find(db: Session, ident: str) -> User | None:
 
 
 def _ip(request: Request) -> str:
+    """IP de quem está usando o app. Atrás de proxy, a conexão vem do proxy, então o IP real está no
+    X-Forwarded-For; cada proxy acrescenta um IP no fim, e só os últimos PROXY_HOPS são confiáveis
+    (o começo da lista pode ter sido inventado por quem fez o pedido)."""
+    hops = settings.proxy_hops
+    if hops > 0:
+        chain = [x.strip() for x in request.headers.get("x-forwarded-for", "").split(",") if x.strip()]
+        if len(chain) >= hops:
+            return chain[-hops]
     return request.client.host if request.client else "?"
 
 

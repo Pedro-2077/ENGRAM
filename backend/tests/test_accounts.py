@@ -305,3 +305,22 @@ def test_email_pelo_brevo(monkeypatch):
     assert mailer.send("bia@x.com", "Oi", "<p>oi</p>") is True
     assert sent["url"] == mailer.BREVO_URL and sent["key"] == "chave-teste"
     assert sent["body"]["to"] == [{"email": "bia@x.com"}] and sent["body"]["sender"] == {"name": "Engram", "email": "contato@exemplo.com"}
+
+
+def test_ip_real_atras_do_proxy(client, monkeypatch):
+    from app.config import settings
+    lg = lambda ip, who="ninguem": client.post("/api/auth/login", json={"login": who, "password": "x"}, headers={"X-Forwarded-For": ip})
+    # sem proxy configurado, o cabeçalho é ignorado (senão qualquer um inventaria um IP novo a cada tentativa)
+    from app import accounts
+    from starlette.requests import Request
+    req = Request({"type": "http", "headers": [(b"x-forwarded-for", b"1.1.1.1")], "client": ("9.9.9.9", 1)})
+    assert accounts._ip(req) == "9.9.9.9"
+    monkeypatch.setattr(settings, "proxy_hops", 1)
+    assert accounts._ip(req) == "1.1.1.1"
+    req2 = Request({"type": "http", "headers": [(b"x-forwarded-for", b"6.6.6.6, 2.2.2.2")], "client": ("9.9.9.9", 1)})
+    assert accounts._ip(req2) == "2.2.2.2"  # o 6.6.6.6 quem pediu pode ter inventado; vale o que o proxy viu
+    # um usuário travado não trava o outro (IPs reais diferentes atrás do mesmo proxy)
+    for i in range(20):
+        lg("3.3.3.3", f"chute{i}")  # 20 contas diferentes do mesmo IP: o IP trava
+    assert lg("3.3.3.3", "outra").status_code == 429
+    assert lg("4.4.4.4", "outra").status_code == 401  # outra pessoa, atrás do mesmo proxy, segue entrando
