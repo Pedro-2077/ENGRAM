@@ -23,7 +23,7 @@ Legenda: [ ] a fazer · [x] feito
    pessoa clica no link que chegou no e-mail dela. Pensar: o que a conta não confirmada pode
    fazer, reenviar o link, trocar o e-mail no Perfil também pedir confirmação.
 
-3. [ ] **Turmas da outra sessão**: terminar e commitar (ou deixar de fora) antes de subir.
+3. [x] **Turmas da outra sessão**: terminar e commitar (ou deixar de fora) antes de subir.
    Arquivos ainda sem commit: CONTEXTO.md, backend/app/db.py, models.py, turma_items.py,
    turmas.py, tests/test_turma_items.py, frontend/src/api.ts, frontend/src/turmas/*.
 
