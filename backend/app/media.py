@@ -18,7 +18,7 @@ from .models import Flashcard, Media, User
 from .security import current_user
 
 router = APIRouter(prefix="/api")
-DIR = Path(__file__).resolve().parents[1] / "media"
+DIR = Path(settings.media_dir) if settings.media_dir else Path(__file__).resolve().parents[1] / "media"
 MAX = {"img": 5 * 1024 * 1024, "aud": 10 * 1024 * 1024}
 TYPES = {
     "png": ("img", "image/png"), "jpg": ("img", "image/jpeg"), "gif": ("img", "image/gif"), "webp": ("img", "image/webp"),

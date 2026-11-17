@@ -1,0 +1,14 @@
+# nada de segredos, dados locais ou coisas que o container monta sozinho
+**/.env
+**/*.env
+backend/.secret_key
+backend/.venv
+backend/media
+backend/outbox
+backend/*.db
+**/__pycache__
+**/node_modules
+frontend/dist
+.git
+docs
+*.tar.gz

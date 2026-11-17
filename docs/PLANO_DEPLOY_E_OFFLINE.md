@@ -44,6 +44,28 @@ Legenda: [ ] a fazer · [x] feito
 
 ## Parte 2 — Dia do deploy (configuração, sem código)
 
+Hospedagem escolhida em 17/11/2026: **Railway** (plano Hobby, US$ 5/mês com US$ 5 de uso incluídos).
+O projeto já está pronto para ele: `Dockerfile` (monta as telas e o servidor num container só),
+`.dockerignore` (nunca leva `.env`, chaves, banco ou arquivos locais) e `railway.json` (saúde em
+`/api/health`, 1 cópia só, reinicia se cair).
+
+Serviços no Railway: **Engram** (este repositório, do GitHub) + **PostgreSQL** + um **volume** (disco
+permanente) montado em `/data` no serviço Engram.
+
+Variáveis do serviço Engram:
+| Variável | Valor |
+|---|---|
+| `DATABASE_URL` | referência ao PostgreSQL do Railway (`${{Postgres.DATABASE_URL}}`) |
+| `SECRET_KEY` | chave nova e longa (sem ela o servidor nem liga, de propósito) |
+| `DATA_KEY` | a mesma chave que embaralhou o 2FA no PC (ver abaixo) |
+| `MEDIA_DIR` | `/data/media` (imagens, áudios e materiais das Turmas no disco permanente) |
+| `PROXY_HOPS` | `1` |
+| `APP_URL` | `https://<dominio>` (ou o endereço `.up.railway.app` até o domínio sair) |
+| `CORS_ORIGINS` | o mesmo endereço do `APP_URL` |
+| `BREVO_API_KEY`, `EMAIL_FROM`, `EMAIL_FROM_NAME` | os do Brevo (com a chave nova) |
+| `AI_PROVIDER` e chaves de IA | como no `.env` do PC, se houver chave geral |
+
+
 - [ ] Escolher a hospedagem. Sugestão: **Railway** (Pedro já usa no Cariocars; roda o servidor
       e o PostgreSQL juntos e publica sozinho a cada push no GitHub).
 - [ ] Domínio do Engram (GitHub Student Developer Pack → Name.com, ex.: `.app`) + HTTPS.

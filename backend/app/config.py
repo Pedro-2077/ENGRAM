@@ -30,9 +30,16 @@ class Settings(BaseSettings):
     proxy_hops: int = 0
     data_key: str = ""  # chave que embaralha o segredo das duas etapas no banco (vazia = usa a SECRET_KEY)
     app_url: str = ""  # endereço do app nos links dos e-mails (ex.: https://engram.app); vazio usa o da própria requisição
+    # pasta dos arquivos enviados (imagens, áudios, materiais das Turmas); no servidor, aponta para o disco permanente
+    media_dir: str = ""
 
 
 settings = Settings()
+
+# O Railway (e outros) entregam "postgresql://..."; o SQLAlchemy precisa saber que o motorista é o psycopg.
+for _p in ("postgres://", "postgresql://"):
+    if settings.database_url.startswith(_p):
+        settings.database_url = "postgresql+psycopg://" + settings.database_url[len(_p):]
 
 DEFAULT_SECRET = "troque-esta-chave-em-producao"
 
@@ -44,6 +51,9 @@ def _ensure_secret() -> None:
     conseguiria fabricar um login válido."""
     if settings.secret_key != DEFAULT_SECRET:
         return
+    import os
+    if os.environ.get("RAILWAY_ENVIRONMENT"):  # no servidor o disco do app some a cada deploy: a chave tem que vir do ambiente
+        raise RuntimeError("Falta a variável SECRET_KEY no servidor. Gere uma chave longa e coloque nas variáveis do Railway.")
     path = Path(__file__).resolve().parent.parent / ".secret_key"
     try:
         key = path.read_text(encoding="utf-8").strip()

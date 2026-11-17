@@ -14,6 +14,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from . import profiles
+from .config import settings
 from .db import get_db
 from .models import Friendship, Turma, TurmaComment, TurmaItem, TurmaMember, TurmaPost, TurmaSubmission, TurmaTopic, User
 from .security import current_user
@@ -27,7 +28,7 @@ MAX_MEMBERS = 200
 MAX_OWNED = 20
 MAX_INVITE_AT_ONCE = 50
 LEAD = ("dono", "lider")
-FILES = Path(__file__).resolve().parents[1] / "media" / "turmas"  # arquivos dos materiais (fora do banco)
+FILES = (Path(settings.media_dir) if settings.media_dir else Path(__file__).resolve().parents[1] / "media") / "turmas"  # arquivos dos materiais (fora do banco)
 
 
 def _aware(d: datetime | None) -> datetime | None:
