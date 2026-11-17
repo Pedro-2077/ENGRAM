@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     # quantos "porteiros" (proxies) ficam entre a internet e o servidor no deploy (ex.: Railway = 1);
     # 0 = nenhum (no seu PC): o IP vem direto da conexão e o cabeçalho X-Forwarded-For é ignorado
     proxy_hops: int = 0
+    data_key: str = ""  # chave que embaralha o segredo das duas etapas no banco (vazia = usa a SECRET_KEY)
     app_url: str = ""  # endereço do app nos links dos e-mails (ex.: https://engram.app); vazio usa o da própria requisição
 
 

@@ -27,7 +27,7 @@ Legenda: [ ] a fazer · [x] feito
    Arquivos ainda sem commit: CONTEXTO.md, backend/app/db.py, models.py, turma_items.py,
    turmas.py, tests/test_turma_items.py, frontend/src/api.ts, frontend/src/turmas/*.
 
-4. [ ] **Criptografar o segredo do 2FA no banco** (só servidor). Espera o commit do item 3,
+4. [x] **Criptografar o segredo do 2FA no banco** (só servidor). Espera o commit do item 3,
    porque mexe em models.py e db.py.
 
 5. [ ] **Banco e arquivos no servidor**
@@ -48,6 +48,10 @@ Legenda: [ ] a fazer · [x] feito
       e o PostgreSQL juntos e publica sozinho a cada push no GitHub).
 - [ ] Domínio do Engram (GitHub Student Developer Pack → Name.com, ex.: `.app`) + HTTPS.
 - [ ] `SECRET_KEY` nova e longa (nunca a do PC).
+- [ ] `DATA_KEY` (a chave que embaralha o segredo das duas etapas): na hora de passar os dados do PC
+      para o servidor, usar a MESMA chave do PC (no PC, sem DATA_KEY, ela vem da SECRET_KEY do PC).
+      Se não bater, o código do app autenticador não confere: entrar com um código de reserva e
+      ligar as duas etapas de novo.
 - [ ] `APP_URL` = endereço do domínio (é o que vai nos links dos e-mails; a logo do e-mail
       passa a aparecer no Gmail).
 - [ ] Brevo: autenticar o domínio (SPF, DKIM, DMARC) e trocar `EMAIL_FROM` para algo como

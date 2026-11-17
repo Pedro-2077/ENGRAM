@@ -24,7 +24,7 @@ class User(Base):
     # segurança
     pw_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     tfa_state: Mapped[str] = mapped_column(String(10), default="")  # "" | pending | verified | on
-    tfa_secret: Mapped[str] = mapped_column(String(64), default="")
+    tfa_secret: Mapped[str] = mapped_column(String(255), default="")  # embaralhado (secretbox)
     tfa_backup_json: Mapped[str] = mapped_column(Text, default="[]")  # hashes dos códigos de reserva ainda não usados
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

@@ -18,7 +18,7 @@ from .turmas import router as turmas_router
 from .turma_items import router as turma_items_router
 from .today import router as today_router
 from .settings_routes import router as settings_router
-from . import app_config, profiles, review_guard
+from . import app_config, profiles, review_guard, secretbox
 from .db import SessionLocal
 
 Base.metadata.create_all(engine)
@@ -29,6 +29,7 @@ with SessionLocal() as _db:
     profiles.backfill_days(_db)
     purge_expired(_db)
     review_guard.run_fixes(_db)
+    secretbox.seal_old(_db)  # segredos das duas etapas que ainda estavam em texto puro
 
 app = FastAPI(title="Engram")
 app.add_middleware(

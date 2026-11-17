@@ -30,7 +30,7 @@ def migrate() -> None:
         "users": [("username", "VARCHAR(20)"), ("display_name", "VARCHAR(60) NOT NULL DEFAULT ''"),
                   ("avatar_json", "TEXT NOT NULL DEFAULT '{\"f\":1,\"h\":2,\"g\":1,\"m\":1,\"b\":1}'"),
                   ("friend_code", "VARCHAR(12)"), ("pw_changed_at", "TIMESTAMP WITH TIME ZONE" if pg else "DATETIME"),
-                  ("tfa_state", "VARCHAR(10) NOT NULL DEFAULT ''"), ("tfa_secret", "VARCHAR(64) NOT NULL DEFAULT ''"),
+                  ("tfa_state", "VARCHAR(10) NOT NULL DEFAULT ''"), ("tfa_secret", "VARCHAR(255) NOT NULL DEFAULT ''"),
                   ("tfa_backup_json", "TEXT NOT NULL DEFAULT '[]'"), ("deleted_at", "TIMESTAMP WITH TIME ZONE" if pg else "DATETIME")],
         "sources": [("organized_json", "TEXT NOT NULL DEFAULT ''"), ("materia_id", "INTEGER" + ref % "SET NULL"), ("selected", f"BOOLEAN NOT NULL DEFAULT {true_}")],
         "flashcards": [("materia_id", "INTEGER" + ref % "CASCADE"), ("src_json", "TEXT NOT NULL DEFAULT '[]'"),

@@ -357,3 +357,27 @@ def test_confirmar_email(client, tmp_path, monkeypatch):
     n = len(list(tmp_path.glob("*.html")))
     client.post("/api/auth/forgot", json={"email": "bia@x.com"})
     assert len(list(tmp_path.glob("*.html"))) == n + 1
+
+
+def test_segredo_das_duas_etapas_fica_embaralhado(client):
+    import time
+    from app import secretbox, totp
+    from app.db import SessionLocal
+    from app.models import User
+    h, _ = reg(client, "Duda", "duda", "duda@x.com")
+    st = client.post("/api/security/2fa/start", json={"password": "segredo-bem-longo"}, headers=h).json()
+    with SessionLocal() as db:
+        guardado = db.scalar(__import__("sqlalchemy").select(User).where(User.username == "duda")).tfa_secret
+    assert guardado.startswith("f1:") and st["secret"] not in guardado  # no banco não aparece a semente
+    assert secretbox.open_(guardado) == st["secret"]
+    ok = client.post("/api/security/2fa/confirm", json={"code": totp._code(st["secret"], int(time.time() // 30))}, headers=h)
+    assert ok.status_code == 200
+    # segredo antigo em texto puro: a partida do servidor embaralha, e o código continua valendo
+    with SessionLocal() as db:
+        u = db.scalar(__import__("sqlalchemy").select(User).where(User.username == "duda"))
+        u.tfa_secret = st["secret"]
+        db.commit()
+        assert secretbox.seal_old(db) == 1
+        db.refresh(u)
+        assert u.tfa_secret.startswith("f1:") and secretbox.open_(u.tfa_secret) == st["secret"]
+    assert secretbox.open_("f1:lixo") == ""

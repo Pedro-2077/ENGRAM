@@ -11,7 +11,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import emailcheck, mailer, profiles, pwrule, ratelimit, totp
+from . import emailcheck, mailer, profiles, pwrule, ratelimit, secretbox, totp
 from .db import get_db
 from .models import Friendship, User, UserSession, UserSetting
 from .config import settings
@@ -147,7 +147,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
 
 def _use_code(db: Session, u: User, code: str) -> bool:
     """Aceita o código do app ou um código de reserva (que vale uma vez)."""
-    if totp.verify(u.tfa_secret, code):
+    if totp.verify(secretbox.open_(u.tfa_secret), code):
         return True
     h = totp.hash_backup(code)
     left = json.loads(u.tfa_backup_json or "[]")
@@ -465,10 +465,11 @@ def tfa_start(body: PwOnlyIn, user: User = Depends(current_user), db: Session = 
         raise HTTPException(409, "As duas etapas já estão ligadas.")
     if not emailcheck.is_ok(db, user):
         raise HTTPException(403, "Confirme seu e-mail antes de ligar as duas etapas.")
-    user.tfa_secret = totp.new_secret()
+    secret = totp.new_secret()
+    user.tfa_secret = secretbox.seal(secret)  # no banco fica embaralhado; a pessoa vê o de verdade uma vez, no QR code
     user.tfa_state = "pending"
     db.commit()
-    return {"secret": user.tfa_secret, "uri": totp.uri(user.tfa_secret, user.email)}
+    return {"secret": secret, "uri": totp.uri(secret, user.email)}
 
 
 class CodeOnlyIn(BaseModel):
@@ -477,7 +478,7 @@ class CodeOnlyIn(BaseModel):
 
 @router.post("/security/2fa/confirm")
 def tfa_confirm(body: CodeOnlyIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    if user.tfa_state not in ("pending", "verified") or not totp.verify(user.tfa_secret, body.code):
+    if user.tfa_state not in ("pending", "verified") or not totp.verify(secretbox.open_(user.tfa_secret), body.code):
         raise HTTPException(422, "Esse código não confere.")
     codes = totp.new_backup_codes()
     user.tfa_backup_json = json.dumps([totp.hash_backup(c) for c in codes])
