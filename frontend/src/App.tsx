@@ -27,6 +27,7 @@ import { Turma } from "./turmas/Turma";
 import { AvatarDefs } from "./profile/Avatar";
 import { Excluida } from "./profile/Excluida";
 import { clearMe, reloadMe, useMe } from "./profile/me";
+import { ConfirmLink, EmailBar, EmailGate } from "./profile/EmailConfirm";
 
 const NAVKEY = "engram.nav";
 const GEAR = "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z";
@@ -98,6 +99,7 @@ function useMe2(logged: boolean) {
 export function App() {
   const [logged, setLogged] = useState(!!auth.token);
   const [resetT, setResetT] = useState(() => new URLSearchParams(window.location.search).get("senha") || ""); // link do e-mail "Esqueci a senha"
+  const [confirmT, setConfirmT] = useState(() => new URLSearchParams(window.location.search).get("confirmar") || ""); // link do e-mail "Confirmar e-mail"
   const [theme, setThemeState] = useState<Theme>(loadTheme());
   const route = useRoute();
   const [rail, setRailState] = useState<boolean>(() => { try { return localStorage.getItem(NAVKEY) !== "full"; } catch { return true; } });
@@ -118,6 +120,7 @@ export function App() {
   const logout = () => { api.logout().catch(() => {}); auth.clear(); clearMe(); setLogged(false); go("/"); };
 
   const resetDone = () => { window.history.replaceState(null, "", window.location.pathname + window.location.hash); setResetT(""); if (logged) { auth.clear(); clearMe(); setLogged(false); } };
+  if (confirmT) return <><AvatarDefs /><ConfirmLink t={confirmT} logged={logged} onDone={() => { window.history.replaceState(null, "", window.location.pathname + window.location.hash); setConfirmT(""); }} /></>;
   if (!logged || resetT) return <><AvatarDefs /><Login onDone={() => setLogged(true)} theme={theme} setTheme={setTheme} ThemePicker={ThemePicker} reset={resetT} onResetDone={resetDone} /></>;
   if (me?.deletion) return <><AvatarDefs /><Excluida purgeAt={me.deletion.purge_at} onLogout={logout} /></>;
 
@@ -154,6 +157,7 @@ export function App() {
         </header>
         <main className={"main" + (wide ? " wide" : "")}>
           <div className={"page" + (wide ? " wide" : "")}>
+            <EmailBar me={me} hide={route.name === "turmas" || route.name === "turma" || (route.name === "config" && route.area === "duas")} />
             {route.name === "hoje" && <Today />}
             {route.name === "materias" && <Materias />}
             {route.name === "materia" && <Materia id={route.id} tool={route.tool} fonte={route.fonte} />}
@@ -161,8 +165,9 @@ export function App() {
             {route.name === "fonte" && <SourcePage id={route.id} />}
             {route.name === "estudar" && <Study key={(route.sourceId ?? 0) + "-" + (route.materiaId ?? 0) + (route.deck ?? "") + (route.only ?? "")} sourceId={route.sourceId} materiaId={route.materiaId} deck={route.deck} only={route.only} />}
             {route.name === "ingles" && <Ingles tab={route.tab} col={route.col} />}
-            {route.name === "turmas" && <Turmas key={route.token ?? ""} token={route.token} />}
-            {route.name === "turma" && <Turma key={route.id} id={route.id} />}
+            {(route.name === "turmas" || route.name === "turma") && me?.email_ok === false && <EmailGate me={me} title="Confirme seu e-mail para usar as Turmas" />}
+            {route.name === "turmas" && me?.email_ok !== false && <Turmas key={route.token ?? ""} token={route.token} />}
+            {route.name === "turma" && me?.email_ok !== false && <Turma key={route.id} id={route.id} />}
             {route.name === "ingles-texto" && <InglesTexto key={route.id} id={route.id} />}
             {route.name === "ingles-revisar" && <InglesRevisar key={(route.tid || 0) + ":" + (route.ids || []).join(",") + (route.fromHoje ? "h" : "") + "c" + (route.col || 0)} tid={route.tid} ids={route.ids} fromHoje={route.fromHoje} col={route.col} />}
             {route.name === "ingles-editar" && <InglesEditar key={route.id} id={route.id} idx={route.idx} des={route.des} />}

@@ -72,7 +72,7 @@ export type ResearchItem = { title: string; url: string; text: string; type: str
 export type Avatar = { f: number; h: number; g: number; m: number; b: number };
 export type Me = {
   id: number; email: string; name: string; username: string; avatar: Avatar; friend_code: string; created_at: string;
-  stats: { streak: number; reviews: number; topics: number }; tfa: boolean; pw_changed_at: string | null;
+  stats: { streak: number; reviews: number; topics: number }; tfa: boolean; pw_changed_at: string | null; email_ok?: boolean;
   deletion: { at: string; purge_at: string } | null;
 };
 export type Friend = { id: number; name: string; username: string; avatar: Avatar; streak: number };
@@ -246,6 +246,8 @@ export const api = {
   forgot: (email: string) => req<{ ok: boolean }>("/auth/forgot", { method: "POST", body: JSON.stringify({ email }) }),
   resetCheck: (t: string) => req<{ username: string; name: string }>("/auth/reset?t=" + encodeURIComponent(t)),
   resetPassword: (t: string, password: string) => req<{ ok: boolean; username: string }>("/auth/reset", { method: "POST", body: JSON.stringify({ t, password }) }),
+  emailResend: () => req<{ ok: boolean; already: boolean }>("/auth/email/resend", { method: "POST" }),
+  emailConfirm: (t: string) => req<{ ok: boolean; username: string }>("/auth/email/confirm", { method: "POST", body: JSON.stringify({ t }) }),
   register: (name: string, username: string, email: string, password: string) => req<SessionOut>("/auth/register", { method: "POST", body: JSON.stringify({ name, username, email, password }) }),
   logout: () => req<{ ok: boolean }>("/auth/logout", { method: "POST" }),
   usernameFree: (u: string) => req<UserState>("/auth/username?u=" + encodeURIComponent(u)),

@@ -1,3 +1,4 @@
+import pytest
 import json
 import time
 from datetime import datetime, timedelta, timezone
@@ -324,3 +325,35 @@ def test_ip_real_atras_do_proxy(client, monkeypatch):
         lg("3.3.3.3", f"chute{i}")  # 20 contas diferentes do mesmo IP: o IP trava
     assert lg("3.3.3.3", "outra").status_code == 429
     assert lg("4.4.4.4", "outra").status_code == 401  # outra pessoa, atrás do mesmo proxy, segue entrando
+
+
+@pytest.mark.email_check
+def test_confirmar_email(client, tmp_path, monkeypatch):
+    import re as _re
+    from app import mailer
+    monkeypatch.setattr(mailer, "OUTBOX", tmp_path)
+    h, _ = reg(client, "Bia", "bia", "bia@x.com")
+    me = client.get("/api/me", headers=h).json()
+    assert me["email_ok"] is False
+    mail = list(tmp_path.glob("*.html"))
+    assert len(mail) == 1 and "Confirmar e-mail" in mail[0].read_text(encoding="utf-8")
+    tok = _re.search(r"\?confirmar=([^\"&]+)", mail[0].read_text(encoding="utf-8")).group(1)
+    # sem confirmar: nada de "Esqueci a senha", duas etapas nem Turmas
+    client.post("/api/auth/forgot", json={"email": "bia@x.com"})
+    assert len(list(tmp_path.glob("*.html"))) == 1
+    assert client.post("/api/security/2fa/start", json={"password": "segredo-bem-longo"}, headers=h).status_code == 403
+    assert client.get("/api/turmas", headers=h).status_code == 403
+    # reenviar: 3 a cada 15 min
+    assert client.post("/api/auth/email/resend", headers=h).json() == {"ok": True, "already": False}
+    client.post("/api/auth/email/resend", headers=h)
+    client.post("/api/auth/email/resend", headers=h)
+    assert client.post("/api/auth/email/resend", headers=h).status_code == 429
+    # o link confirma sem precisar estar logado
+    assert client.post("/api/auth/email/confirm", json={"t": tok + "x"}).status_code == 410
+    assert client.post("/api/auth/email/confirm", json={"t": tok}).json() == {"ok": True, "username": "bia"}
+    assert client.get("/api/me", headers=h).json()["email_ok"] is True
+    assert client.get("/api/turmas", headers=h).status_code == 200
+    assert client.post("/api/auth/email/resend", headers=h).json()["already"] is True
+    n = len(list(tmp_path.glob("*.html")))
+    client.post("/api/auth/forgot", json={"email": "bia@x.com"})
+    assert len(list(tmp_path.glob("*.html"))) == n + 1

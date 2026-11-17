@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi import HTTPException
@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import settings
 from .db import Base, engine, migrate, migrate_profiles
 from .accounts import router as accounts_router, purge_expired
+from .emailcheck import require_ok as require_email_ok
 from .materias import router as materias_router
 from .routes import router
 from .media import router as media_router
@@ -58,7 +59,7 @@ app.include_router(materias_router)
 app.include_router(settings_router)
 app.include_router(media_router)
 app.include_router(english_router)
-app.include_router(turmas_router)
+app.include_router(turmas_router, dependencies=[Depends(require_email_ok)])  # Turmas só com e-mail confirmado
 app.include_router(turma_items_router)
 app.include_router(today_router)
 

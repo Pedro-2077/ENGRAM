@@ -11,7 +11,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import mailer, profiles, pwrule, ratelimit, totp
+from . import emailcheck, mailer, profiles, pwrule, ratelimit, totp
 from .db import get_db
 from .models import Friendship, User, UserSession, UserSetting
 from .config import settings
@@ -35,7 +35,7 @@ def me_out(db: Session, u: User) -> dict:
         dele = {"at": at.isoformat(), "purge_at": (at + timedelta(days=GRACE_DAYS)).isoformat()}
     return {"id": u.id, "email": u.email, "name": u.display_name or u.username, "username": u.username,
             "avatar": profiles.avatar_of(u), "friend_code": u.friend_code, "created_at": _aware(u.created_at).isoformat(),
-            "stats": profiles.stats(db, u.id), "tfa": u.tfa_state == "on",
+            "stats": profiles.stats(db, u.id), "tfa": u.tfa_state == "on", "email_ok": emailcheck.is_ok(db, u),
             "pw_changed_at": _aware(u.pw_changed_at).isoformat() if u.pw_changed_at else None, "deletion": dele}
 
 
@@ -82,7 +82,7 @@ def username_check(u: str = "", db: Session = Depends(get_db)):
 
 
 @router.post("/auth/register")
-def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
+def register(body: RegisterIn, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
     un, email, name = body.username.strip().lower(), body.email.strip().lower(), body.name.strip()
     if not name or profiles.username_state(db, un) != "free" or db.scalar(select(User.id).where(User.email == email)):
         raise HTTPException(409, NEUTRAL)  # não diz se foi o e-mail ou o @ (não revela quem já tem conta)
@@ -97,6 +97,10 @@ def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, NEUTRAL)
+    emailcheck.start(db, user)
+    db.commit()
+    if not emailcheck.is_ok(db, user):
+        _send_confirm(user, request, tasks)
     return _session_out(db, user, request)
 
 
@@ -366,7 +370,7 @@ def forgot(body: ForgotIn, request: Request, tasks: BackgroundTasks, db: Session
     keys = ("forgot:" + email, "fip:" + _ip(request))
     ratelimit.check(*keys)
     u = db.scalar(select(User).where(User.email == email))
-    if u and not u.deleted_at:
+    if u and not u.deleted_at and emailcheck.is_ok(db, u):  # e-mail não confirmado pode não ser da pessoa
         tok = jwt.encode({"sub": str(u.id), "t": "pwr", "h": _pw_mark(u), "exp": datetime.now(timezone.utc) + timedelta(minutes=RESET_MIN)},
                          settings.secret_key, algorithm=ALGO)
         from .security import parse_ua
@@ -401,6 +405,42 @@ def reset_password(body: ResetIn, db: Session = Depends(get_db)):
     return {"ok": True, "username": u.username}
 
 
+# ---------- confirmar o e-mail ----------
+def _send_confirm(u: User, request: Request, tasks: BackgroundTasks) -> None:
+    from .security import parse_ua
+    dev, br, _ = parse_ua(request.headers.get("user-agent", ""))
+    subject, html = mailer.confirm_email(u.display_name or u.username, u.username, app_base(request) + "/?confirmar=" + emailcheck.token(u),
+                                         emailcheck.LINK_DAYS, f"um aparelho {dev} ({br})")
+    tasks.add_task(mailer.send, u.email, subject, html)
+
+
+@router.post("/auth/email/resend")
+def email_resend(request: Request, tasks: BackgroundTasks, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if emailcheck.is_ok(db, user):
+        return {"ok": True, "already": True}
+    key = "cmail:" + str(user.id)
+    ratelimit.check(key)
+    emailcheck.start(db, user)
+    db.commit()
+    _send_confirm(user, request, tasks)
+    try:
+        ratelimit.fail(key)  # 3 reenvios a cada 15 min
+    except HTTPException:
+        pass
+    return {"ok": True, "already": False}
+
+
+class ConfirmIn(BaseModel):
+    t: str = Field(max_length=2000)
+
+
+@router.post("/auth/email/confirm")
+def email_confirm(body: ConfirmIn, db: Session = Depends(get_db)):
+    """Sem login: o link pode ser aberto em outro aparelho (ex.: no celular, pelo app de e-mail)."""
+    u = emailcheck.confirm(db, body.t)
+    return {"ok": True, "username": u.username}
+
+
 def _revoke(db: Session, uid: int, except_sid: str | None = None, only: str | None = None) -> int:
     q = db.query(UserSession).filter(UserSession.user_id == uid, UserSession.revoked_at.is_(None))
     if only:
@@ -423,6 +463,8 @@ def tfa_start(body: PwOnlyIn, user: User = Depends(current_user), db: Session = 
         raise HTTPException(403, "Essa não é a sua senha.")
     if user.tfa_state == "on":
         raise HTTPException(409, "As duas etapas já estão ligadas.")
+    if not emailcheck.is_ok(db, user):
+        raise HTTPException(403, "Confirme seu e-mail antes de ligar as duas etapas.")
     user.tfa_secret = totp.new_secret()
     user.tfa_state = "pending"
     db.commit()

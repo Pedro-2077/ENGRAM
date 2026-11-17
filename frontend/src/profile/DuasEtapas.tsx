@@ -4,7 +4,8 @@ import { SecurityInfo, api } from "../api";
 import { Dots } from "../components";
 import { go } from "../router";
 import { P } from "./icons";
-import { setMe } from "./me";
+import { setMe, useMe } from "./me";
+import { EmailGate } from "./EmailConfirm";
 import { Dlg, Head, LoadFail, PI, Skel, Spin, failText } from "./ui";
 
 function Qr({ text }: { text: string }) {
@@ -58,6 +59,7 @@ function Codes({ codes, onDone, cta, busy, err }: { codes: string[]; onDone: () 
 type Phase = "load" | "off" | "setup" | "codes" | "on" | "regen";
 
 export function DuasEtapas({ onDone }: { onDone: (m: string) => void }) {
+  const { me } = useMe();
   const [phase, setPhase] = useState<Phase>("load");
   const [sec, setSec] = useState<SecurityInfo | null>(null);
   const [loadErr, setLoadErr] = useState(false);
@@ -123,7 +125,8 @@ export function DuasEtapas({ onDone }: { onDone: (m: string) => void }) {
       {loadErr && <LoadFail title="Não deu para abrir as duas etapas" onRetry={load} />}
       {phase === "load" && !loadErr && <div aria-busy="true"><Skel h={200} /></div>}
 
-      {phase === "off" && (
+      {phase === "off" && me?.email_ok === false && <EmailGate me={me} title="Confirme seu e-mail antes de ligar as duas etapas" />}
+      {phase === "off" && me?.email_ok !== false && (
         <form className="panel stack" style={{ gap: 16 }} onSubmit={(e) => { e.preventDefault(); if (pw && !busy) start(); }}>
           <div className="pqhd"><span className="pqli"><PI d={P.SHIELDI} s={26} /></span><div className="pqct2"><b style={{ fontSize: 17 }}>Proteja a sua conta com um segundo passo</b><span>Ao entrar, além da senha, você digita um código do app autenticador no celular.</span></div></div>
           <label className="stack" style={{ gap: 6 }}>
