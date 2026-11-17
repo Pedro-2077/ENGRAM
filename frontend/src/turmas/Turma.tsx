@@ -2,9 +2,10 @@ import { ReactNode, useEffect, useState } from "react";
 import { api, TItem, TItems, TPerson, TTopic, TurmaDetail } from "../api";
 import { Confirm, Dots, Ico } from "../components";
 import { go } from "../router";
+import { NewTarefa } from "./Tarefa";
 import { AddMaterial, Itens, MoveDialog, TopicDialog } from "./Itens";
 import { Mural } from "./Mural";
-import { BigCode, CoverFields, KIND_LABEL, PeoplePicker, PeopleTabs, Pat, Pick, Prev, ROLE_LABEL, ShareBox, StrangerNote, TCOLORS, TAv, TI, pessoas, useEsc, useInvite, useToast } from "./shared";
+import { BigCode, CoverFields, KIND_LABEL, ITEM_UI, PeoplePicker, PeopleTabs, Pat, Pick, Prev, ROLE_LABEL, ShareBox, StrangerNote, TCOLORS, TAv, TI, pessoas, useEsc, useInvite, useToast } from "./shared";
 
 type Ask = { title: string; body: string; cta: string; go: () => Promise<void> } | null;
 
@@ -12,7 +13,7 @@ type Ask = { title: string; body: string; cta: string; go: () => Promise<void> }
 export function Turma({ id }: { id: number }) {
   const [t, setT] = useState<TurmaDetail | null>(null);
   const [err, setErr] = useState("");
-  const [dlg, setDlg] = useState<"" | "inv" | "cover" | "rename" | "mat" | "topic" | "move">("");
+  const [dlg, setDlg] = useState<"" | "inv" | "cover" | "rename" | "mat" | "atv" | "topic" | "move">("");
   const [itemsData, setItemsData] = useState<TItems | null>(null);
   const [itemsErr, setItemsErr] = useState("");
   const [editTp, setEditTp] = useState<TTopic | null>(null);
@@ -126,9 +127,10 @@ export function Turma({ id }: { id: number }) {
         </div>
         {tab === "atividades" && lead && sel === null && (
           <span className="ex-mw">
-            <button type="button" className="btn en-add tm-crb" aria-label="Criar material ou tema" aria-haspopup="menu" aria-expanded={crOpen} onClick={() => setCrOpen(!crOpen)}><Ico d={TI.plus} s={16} /><span className="cm-bl">Criar</span></button>
+            <button type="button" className="btn en-add tm-crb" aria-label="Criar atividade, material ou tema" aria-haspopup="menu" aria-expanded={crOpen} onClick={() => setCrOpen(!crOpen)}><Ico d={TI.plus} s={16} /><span className="cm-bl">Criar</span></button>
             {crOpen && (
               <div className="menu ex-menu tm-crm" role="menu">
+                <button role="menuitem" onClick={() => { setCrOpen(false); setDlg("atv"); }}><Ico d={ITEM_UI.tarefa.d} s={16} />Atividade<span className="mu">tarefa com entrega e prazo</span></button>
                 <button role="menuitem" onClick={() => { setCrOpen(false); setDlg("mat"); }}><Ico d={TI.file} s={16} />Material<span className="mu">arquivo ou link</span></button>
                 <button role="menuitem" onClick={() => { setCrOpen(false); setEditTp(null); setDlg("topic"); }}><Ico d={TI.folder} s={16} />Tema<span className="mu">para agrupar os materiais</span></button>
               </div>
@@ -169,6 +171,7 @@ export function Turma({ id }: { id: number }) {
       {dlg === "inv" && <Invite t={t} bigOpen={big} tab={invTab} setTab={setInvTab} share={share} say={say} onBig={() => setBig(true)}
         onClose={() => setDlg("")} onAdded={(d) => { setT(d); setDlg(""); const e = d.invited ?? 0, n = d.sent ?? 0; say(n && !e ? (n === 1 ? "Convite enviado. A pessoa entra quando aceitar." : n + " convites enviados. Entram quando aceitarem.") : n ? e + (e === 1 ? " pessoa entrou e " : " pessoas entraram e ") + n + (n === 1 ? " convite foi enviado" : " convites foram enviados") : e === 1 ? "Pessoa adicionada" : e + " pessoas adicionadas"); }}
         onApprove={(v) => setT((c) => (c ? { ...c, approve: v } : c))} />}
+      {dlg === "atv" && <NewTarefa tid={t.id} topics={itemsData?.topics || []} onClose={() => setDlg("")} onDone={() => { setDlg(""); loadItems(); say("Atividade criada"); }} />}
       {dlg === "mat" && <AddMaterial tid={t.id} topics={itemsData?.topics || []} onClose={() => setDlg("")} onDone={(n) => { setDlg(""); loadItems(); say(n === 1 ? "Material adicionado" : n + " materiais adicionados"); }} />}
       {dlg === "topic" && <TopicDialog tid={t.id} edit={editTp} onClose={() => setDlg("")} onDone={(m) => { setDlg(""); loadItems(); say(m); }} />}
       {dlg === "move" && moving && <MoveDialog tid={t.id} item={moving} topics={itemsData?.topics || []} onClose={() => setDlg("")} onDone={() => { setDlg(""); loadItems(); say("Item movido"); }} />}

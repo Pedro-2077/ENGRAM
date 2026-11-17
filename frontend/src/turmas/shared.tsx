@@ -1,5 +1,5 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { api, Avatar as AvatarT, FoundUser, Friend, ItemType, TurmaInvite, TurmaKind, TurmaRole } from "../api";
+import { api, Avatar as AvatarT, FoundUser, Friend, ItemType, TStatus, TurmaInvite, TurmaKind, TurmaRole } from "../api";
 import { Dots, Ico } from "../components";
 import { Avatar } from "../profile/Avatar";
 import { PATS } from "./pats";
@@ -41,6 +41,7 @@ export const ITEM_UI: Record<ItemType, { label: string; bg: string; d: string }>
   ppt: { label: "PowerPoint", bg: "#d9822b", d: ITEM_ICON },
   xls: { label: "Planilha", bg: "#2f9e8f", d: "M4 4h16v16H4z M4 10h16 M4 15h16 M10 4v16" },
   aud: { label: "Áudio", bg: "#8a9a2b", d: "M4 10v4 M8 7v10 M12 4v16 M16 8v8 M20 11v2" },
+  tarefa: { label: "Tarefa", bg: "#d9822b", d: "M9 4h6v3H9z M7 5H5v16h14V5h-2 M9 13l2 2 4-4" },
   link: { label: "Link", bg: "#3b82c4", d: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" },
 };
 export function ItemIcon({ type, big }: { type: ItemType; big?: boolean }) {
@@ -63,6 +64,28 @@ export function when(iso: string): string {
   if (diff > 1 && diff < 7) return d.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "") + ", " + hm;
   return d.toLocaleDateString("pt-BR", { day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) }).replace(/\./g, "");
 }
+
+/** Prazo de uma atividade: "hoje, 23:59", "amanhã, 23:59", "sex, 23:59" ou "12 de nov, 23:59". */
+export function dueWhen(iso: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  const hm = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(d) - day(new Date())) / 86400000);
+  if (diff === 0) return "hoje, " + hm;
+  if (diff === 1) return "amanhã, " + hm;
+  if (diff === -1) return "ontem, " + hm;
+  if (diff > 1 && diff < 7) return d.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "") + ", " + hm;
+  return d.toLocaleDateString("pt-BR", { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) }).replace(/\./g, "") + ", " + hm;
+}
+
+export const STATUS_UI: Record<TStatus, { label: string; cls: string }> = {
+  pend: { label: "Pendente", cls: "" },
+  late: { label: "Atrasada", cls: "dg" },
+  sent: { label: "Entregue", cls: "ok" },
+  sent_late: { label: "Entregue com atraso", cls: "wn" },
+};
+export const StatusPill = ({ s }: { s: TStatus }) => <span className={"badge tm-pill " + STATUS_UI[s].cls}>{STATUS_UI[s].label}</span>;
 
 export const pessoas = (n: number) => plural(n, "pessoa", "pessoas");
 

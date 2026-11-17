@@ -24,9 +24,9 @@ from . import profiles
 from .config import settings
 from .db import get_db
 from .media import TYPES as MEDIA_TYPES, sniff
-from .models import Materia, Source, Turma, TurmaItem, TurmaPost, TurmaTopic, User
+from .models import Materia, Source, Turma, TurmaItem, TurmaMember, TurmaPost, TurmaSubmission, TurmaTopic, User
 from .security import ALGO, current_user
-from .turmas import FILES, LEAD, MAX_POST, _aware, _drop_items, _item_brief, _limit, _turma, _who
+from .turmas import FILES, LEAD, MAX_POST, _aware, _drop_items, _drop_subs, _item_brief, _limit, _turma, _who
 
 router = APIRouter(prefix="/api/turmas")
 
@@ -86,8 +86,42 @@ def _who_of(db: Session, uid: int) -> dict:
     return _who(db, u, None) if u else {"id": uid, "name": "Alguém", "username": "", "avatar": profiles.DEFAULT_AVATAR, "role": "", "label": ""}
 
 
-def _item_out(db: Session, it: TurmaItem, me_id: int) -> dict:
-    return {**_item_brief(it), "who": _who_of(db, it.user_id), "at": _aware(it.created_at).isoformat(), "mine": it.user_id == me_id, "topic_id": it.topic_id}
+def _item_out(db: Session, it: TurmaItem, me_id: int, ctx: dict | None = None) -> dict:
+    out = {**_item_brief(it), "who": _who_of(db, it.user_id), "at": _aware(it.created_at).isoformat(), "mine": it.user_id == me_id, "topic_id": it.topic_id}
+    if it.kind == "atv":
+        out["inst"] = json.loads(it.data_json or "{}").get("inst", "")
+        ctx = ctx or _task_ctx(db, it.turma_id, me_id)
+        if ctx["lead"]:
+            out["stats"] = {"done": sum(1 for u in ctx["members"] if (it.id, u) in ctx["subs"]), "total": len(ctx["members"])}
+        else:
+            out["my"] = {"status": _task_status(it, ctx["subs"].get((it.id, me_id)))}
+    return out
+
+
+# ---------- Tarefa (atividade com entrega) ----------
+def _task_ctx(db: Session, tid: int, me_id: int) -> dict:
+    """O que a lista precisa saber para mostrar a situação de cada atividade, numa consulta só."""
+    rows = db.execute(select(TurmaMember.user_id, TurmaMember.role).where(TurmaMember.turma_id == tid, TurmaMember.status == "ativo")).all()
+    mine = next((r for u, r in rows if u == me_id), "membro")
+    subs = {(x.item_id, x.user_id): x for x in db.scalars(select(TurmaSubmission).join(TurmaItem, TurmaItem.id == TurmaSubmission.item_id).where(TurmaItem.turma_id == tid))}
+    return {"lead": mine in LEAD, "members": [u for u, r in rows if r == "membro"], "subs": subs}
+
+
+def _task_status(it: TurmaItem, sub: TurmaSubmission | None) -> str:
+    """pend (a fazer) | late (venceu sem entregar) | sent (entregue) | sent_late (entregue depois do prazo)."""
+    due = _aware(it.due_at) if it.due_at else None
+    if sub is not None:
+        return "sent_late" if due and _aware(sub.created_at) > due else "sent"
+    return "late" if due and due < datetime.now(timezone.utc) else "pend"
+
+
+def _sub_files(sub: TurmaSubmission) -> list[dict]:
+    return [{"n": i, "name": f.get("name", "arquivo"), "size": f.get("size", 0), "type": EXT.get(f.get("ext", ""), ("pdf", ""))[0]}
+            for i, f in enumerate(json.loads(sub.files_json or "[]"))]
+
+
+def _sub_out(it: TurmaItem, sub: TurmaSubmission | None) -> dict:
+    return {"status": _task_status(it, sub), "text": sub.text if sub else "", "files": _sub_files(sub) if sub else [], "at": _aware(sub.created_at).isoformat() if sub else None}
 
 
 def _topic_ok(db: Session, tid: int, topic_id: int | None) -> int | None:
@@ -104,10 +138,11 @@ def _post_card(db: Session, t: Turma, it: TurmaItem, user: User, message: str) -
     db.add(TurmaPost(turma_id=t.id, user_id=user.id, text=(message or "").strip()[:MAX_POST], item_id=it.id))
 
 
-def _new_item(db: Session, t: Turma, user: User, type_: str, title: str, meta: str, data: dict, message: str, topic_id: int | None = None) -> TurmaItem:
+def _new_item(db: Session, t: Turma, user: User, type_: str, title: str, meta: str, data: dict, message: str, topic_id: int | None = None,
+              kind: str = "mat", due_at: datetime | None = None) -> TurmaItem:
     if (db.scalar(select(func.count()).select_from(TurmaItem).where(TurmaItem.turma_id == t.id)) or 0) >= MAX_ITEMS:
-        raise HTTPException(409, f"A turma chegou ao limite de {MAX_ITEMS} materiais.")
-    it = TurmaItem(turma_id=t.id, user_id=user.id, kind="mat", type=type_, title=title[:255], meta=meta[:120], data_json=json.dumps(data), topic_id=topic_id)
+        raise HTTPException(409, f"A turma chegou ao limite de {MAX_ITEMS} itens.")
+    it = TurmaItem(turma_id=t.id, user_id=user.id, kind=kind, due_at=due_at, type=type_, title=title[:255], meta=meta[:120], data_json=json.dumps(data), topic_id=topic_id)
     db.add(it)
     db.flush()
     _post_card(db, t, it, user, message)
@@ -127,7 +162,8 @@ def _get(db: Session, tid: int, iid: int) -> TurmaItem:
 def listar(tid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     _turma(db, tid, user)
     rows = db.scalars(select(TurmaItem).where(TurmaItem.turma_id == tid).order_by(TurmaItem.created_at.desc(), TurmaItem.id.desc()).limit(MAX_ITEMS)).all()
-    return {"topics": _topics_out(db, tid), "items": [_item_out(db, it, user.id) for it in rows]}
+    ctx = _task_ctx(db, tid, user.id)
+    return {"topics": _topics_out(db, tid), "items": [_item_out(db, it, user.id, ctx) for it in rows]}
 
 
 @router.get("/{tid}/items/{iid}")
@@ -136,7 +172,20 @@ def detalhe(tid: int, iid: int, user: User = Depends(current_user), db: Session 
     it = _get(db, tid, iid)
     d = json.loads(it.data_json or "{}")
     out = _item_out(db, it, user.id)
-    if it.type == "link":
+    if it.kind == "atv":
+        ctx = _task_ctx(db, tid, user.id)
+        if ctx["lead"]:
+            people = db.execute(select(TurmaMember, User).join(User, User.id == TurmaMember.user_id)
+                                .where(TurmaMember.turma_id == tid, TurmaMember.status == "ativo", TurmaMember.role == "membro", User.deleted_at.is_(None))).all()
+            subs = []
+            for mm, u in sorted(people, key=lambda x: (x[1].display_name or x[1].username).lower()):
+                sub = ctx["subs"].get((it.id, u.id))
+                subs.append({"who": {"id": u.id, "name": u.display_name or u.username, "username": u.username, "avatar": profiles.avatar_of(u)}, **_sub_out(it, sub)})
+            out["subs"] = subs
+            out["stats"] = {"done": sum(1 for x in subs if x["at"]), "total": len(subs)}
+        else:
+            out["my"] = _sub_out(it, ctx["subs"].get((it.id, user.id)))
+    elif it.type == "link":
         out.update({"url": d.get("url", ""), "domain": d.get("domain", ""), "video": bool(d.get("video"))})
     else:
         out.update({"name": d.get("name", it.title), "size": d.get("size", 0), "ext": d.get("ext", "")})
@@ -199,8 +248,13 @@ def arquivo(token: str, db: Session = Depends(get_db)):
         claims = jwt.decode(token, settings.secret_key, algorithms=[ALGO])
     except JWTError:
         raise HTTPException(404, "Esse link venceu. Abra o material de novo.")
-    it = db.get(TurmaItem, int(claims.get("i", 0))) if claims.get("t") == "tf" else None
+    it = db.get(TurmaItem, int(claims.get("i", 0))) if claims.get("t") in ("tf", "ts") else None
     d = json.loads(it.data_json or "{}") if it else {}
+    if it is not None and claims.get("t") == "ts":  # arquivo de uma entrega
+        sub = db.get(TurmaSubmission, (it.id, int(claims.get("u", 0))))
+        fl = json.loads(sub.files_json or "[]") if sub else []
+        n = int(claims.get("n", -1))
+        d = fl[n] if 0 <= n < len(fl) else {}
     stored = d.get("stored", "")
     p = FILES / stored if re.fullmatch(r"[0-9a-f]{32}\.[a-z0-9]{2,5}", stored) else None
     if not it or not p or not p.exists():
@@ -208,7 +262,8 @@ def arquivo(token: str, db: Session = Depends(get_db)):
     mime = EXT.get(d.get("ext", ""), (None, "application/octet-stream"))[1]
     if d.get("ext") in MEDIA_TYPES:
         mime = MEDIA_TYPES[d["ext"]][1]
-    disp = "inline" if it.type in INLINE else "attachment"
+    kind_ = EXT.get(d.get("ext", ""), ("pdf", ""))[0]
+    disp = "inline" if (kind_ if claims.get("t") == "ts" else it.type) in INLINE else "attachment"
     return FileResponse(p, media_type=mime, content_disposition_type=disp, filename=d.get("name") or "arquivo",
                         headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=300"})
 
@@ -409,3 +464,106 @@ def mover_item(tid: int, iid: int, body: MoveIn, user: User = Depends(current_us
     it.topic_id = _topic_ok(db, tid, body.topic_id)
     db.commit()
     return _item_out(db, it, user.id)
+
+
+# ---------- Tarefa: criar, entregar, cancelar, abrir arquivo de entrega ----------
+class TarefaIn(BaseModel):
+    title: str = Field(max_length=300)
+    inst: str = Field(default="", max_length=4000)
+    due: datetime | None = None  # com fuso (o navegador manda o horário local com o deslocamento)
+    topic_id: int | None = None
+
+
+@router.post("/{tid}/items/tarefa")
+def criar_tarefa(tid: int, body: TarefaIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    t, _m = _turma(db, tid, user, lead=True)
+    title = " ".join(body.title.split())
+    if not title or len(title) > 200:
+        raise HTTPException(422, "Dê um título de até 200 letras para a atividade.")
+    due = None
+    if body.due is not None:
+        if body.due.tzinfo is None:
+            raise HTTPException(422, "O prazo precisa ter o fuso do horário.")
+        due = body.due.astimezone(timezone.utc)
+        if due <= datetime.now(timezone.utc):
+            raise HTTPException(422, "O prazo precisa ser no futuro.")
+    it = _new_item(db, t, user, "tarefa", title, "Tarefa", {"inst": body.inst.strip()}, "", _topic_ok(db, tid, body.topic_id), kind="atv", due_at=due)
+    return _item_out(db, it, user.id)
+
+
+def _task(db: Session, tid: int, iid: int) -> TurmaItem:
+    it = _get(db, tid, iid)
+    if it.kind != "atv" or it.type != "tarefa":
+        raise HTTPException(400, "Essa atividade não recebe entregas.")
+    return it
+
+
+MAX_SUB_FILES = 5
+MAX_SUB_TEXT = 5000
+
+
+@router.post("/{tid}/items/{iid}/submission")
+async def entregar(tid: int, iid: int, text: str = Form(""), files: list[UploadFile] = File(default=[]), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _t, m = _turma(db, tid, user)
+    if m.role != "membro":
+        raise HTTPException(403, "Líderes não entregam trabalhos: quem entrega são os membros.")
+    it = _task(db, tid, iid)
+    if db.get(TurmaSubmission, (iid, user.id)) is not None:
+        raise HTTPException(409, "Você já entregou. Cancele a entrega para entregar de novo.")
+    text = text.strip()
+    if len(text) > MAX_SUB_TEXT:
+        raise HTTPException(422, f"O texto passa do limite de {MAX_SUB_TEXT} letras.")
+    files = [f for f in files if f.filename]
+    if not text and not files:
+        raise HTTPException(422, "Escreva um texto ou anexe um arquivo para entregar.")
+    if len(files) > MAX_SUB_FILES:
+        raise HTTPException(422, f"Dá para entregar até {MAX_SUB_FILES} arquivos.")
+    _limit("upload", user.id, 20, 600)
+    saved: list[dict] = []
+    try:
+        FILES.mkdir(parents=True, exist_ok=True)
+        for f in files:
+            data = await f.read(MAX_FILE + 1)
+            if len(data) > MAX_FILE:
+                raise HTTPException(413, "Um arquivo passa do limite de 25 MB.")
+            if not data:
+                raise HTTPException(422, "Um dos arquivos está vazio.")
+            name = re.sub(r"[\\/\x00-\x1f]", "", (f.filename or "arquivo").split("/")[-1].split("\\")[-1]).strip() or "arquivo"
+            _kind, ext, _mime = _check_file(name, data)
+            stored = secrets.token_hex(16) + "." + ext
+            (FILES / stored).write_bytes(data)
+            saved.append({"stored": stored, "name": name, "ext": ext, "size": len(data)})
+        db.add(TurmaSubmission(item_id=iid, user_id=user.id, text=text, files_json=json.dumps(saved)))
+        db.commit()
+    except Exception:
+        for f in saved:
+            (FILES / f["stored"]).unlink(missing_ok=True)
+        db.rollback()
+        raise
+    return _sub_out(it, db.get(TurmaSubmission, (iid, user.id)))
+
+
+@router.delete("/{tid}/items/{iid}/submission")
+def cancelar_entrega(tid: int, iid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _turma(db, tid, user)
+    it = _task(db, tid, iid)
+    if db.get(TurmaSubmission, (iid, user.id)) is None:
+        raise HTTPException(404, "Você ainda não entregou.")
+    _drop_subs(db, (TurmaSubmission.item_id == iid) & (TurmaSubmission.user_id == user.id))
+    db.commit()
+    return _sub_out(it, None)
+
+
+@router.get("/{tid}/items/{iid}/submissions/{uid}/files/{n}/open")
+def abrir_entrega(tid: int, iid: int, uid: int, n: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Quem entregou abre o próprio arquivo; líderes abrem o de qualquer aluno. Ninguém mais."""
+    _t, m = _turma(db, tid, user)
+    _task(db, tid, iid)
+    if uid != user.id and m.role not in LEAD:
+        raise HTTPException(403, "Só líderes veem a entrega dos outros.")
+    sub = db.get(TurmaSubmission, (iid, uid))
+    fl = json.loads(sub.files_json or "[]") if sub else []
+    if not sub or not 0 <= n < len(fl):
+        raise HTTPException(404, "Arquivo não encontrado.")
+    tok = jwt.encode({"t": "ts", "i": iid, "u": uid, "n": n, "exp": datetime.now(timezone.utc) + timedelta(minutes=10)}, settings.secret_key, algorithm=ALGO)
+    return {"url": "/api/turmas/file/" + tok, "external": False}

@@ -363,7 +363,18 @@ class TurmaItem(Base):
     meta: Mapped[str] = mapped_column(String(120), default="")  # "PDF · 2,4 MB", "Link · youtube.com"
     data_json: Mapped[str] = mapped_column(Text, default="{}")  # arquivo: {stored,name,ext,size}; link: {url,domain}
     topic_id: Mapped[int | None] = mapped_column(ForeignKey("turma_topics.id", ondelete="SET NULL"), nullable=True, index=True)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # prazo da atividade (vazio = sem prazo)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
+class TurmaSubmission(Base):
+    """Entrega de uma Tarefa: um por aluno. Texto e/ou até 5 arquivos."""
+    __tablename__ = "turma_submissions"
+    item_id: Mapped[int] = mapped_column(ForeignKey("turma_items.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    text: Mapped[str] = mapped_column(Text, default="")
+    files_json: Mapped[str] = mapped_column(Text, default="[]")  # [{stored,name,ext,size}]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class TurmaPost(Base):

@@ -81,19 +81,22 @@ export type TurmaRole = "dono" | "lider" | "membro";
 export type TPerson = { id: number; name: string; username: string; avatar: Avatar; role: TurmaRole; label: string; me: boolean };
 export type TurmaCard = {
   id: number; name: string; kind: TurmaKind; color: number; pat: number; role: TurmaRole; status: "ativo" | "pendente" | "convidado"; n: number; approve: boolean;
-  leader: { name: string; me: boolean; avatar: Avatar }; last: string; by: string;
+  leader: { name: string; me: boolean; avatar: Avatar }; last: string; by: string; pending?: number;
 };
 export type TurmaDetail = TurmaCard & { leaders: TPerson[]; members: TPerson[]; requests: TPerson[]; invites: TPerson[]; invited?: number; sent?: number };
 export type TurmaInvite = { code: string; left: number; total: number; link: string; link_on: boolean; approve: boolean };
 export type TurmaPreview = { name: string; kind: TurmaKind; color: number; pat: number; n: number; approve: boolean; leader: string; state: "" | "ativo" | "pendente" | "convidado" };
 export type TWho = { id: number; name: string; username: string; avatar: Avatar; role: "" | TurmaRole; label: string };
 export type TComment = { id: number; who: TWho; text: string; at: string; mine: boolean };
-export type ItemType = "pdf" | "img" | "doc" | "ppt" | "xls" | "aud" | "link";
-export type TItemBrief = { id: number; kind: "mat" | "atv"; type: ItemType; title: string; meta: string };
-export type TItem = TItemBrief & { who: TWho; at: string; mine: boolean; topic_id: number | null };
+export type ItemType = "pdf" | "img" | "doc" | "ppt" | "xls" | "aud" | "link" | "tarefa";
+export type TStatus = "pend" | "late" | "sent" | "sent_late";
+export type TItemBrief = { id: number; kind: "mat" | "atv"; type: ItemType; title: string; meta: string; due?: string | null };
+export type TItem = TItemBrief & { who: TWho; at: string; mine: boolean; topic_id: number | null; inst?: string; my?: { status: TStatus }; stats?: { done: number; total: number } };
+export type TSubFile = { n: number; name: string; size: number; type: ItemType };
+export type TSub = { status: TStatus; text: string; files: TSubFile[]; at: string | null };
 export type TTopic = { id: number; name: string };
 export type TItems = { topics: TTopic[]; items: TItem[] };
-export type TItemDetail = TItem & { url?: string; domain?: string; video?: boolean; name?: string; size?: number; ext?: string };
+export type TItemDetail = TItem & { url?: string; domain?: string; video?: boolean; name?: string; size?: number; ext?: string; my?: TSub; subs?: (TSub & { who: TWho })[] };
 export type TPost = { id: number; who: TWho; text: string; at: string; mine: boolean; comments: TComment[]; ref: TItemBrief | null };
 export type LinkPreview = { url: string; domain: string; video: boolean; title: string };
 export type StudyOut = { materia_id: number; materia: string; source_id: number; created_materia: boolean; added: boolean };
@@ -209,6 +212,29 @@ export function uploadTurmaFile(tid: number, file: File, message: string, topicI
   });
 }
 
+/** Entrega o trabalho de uma tarefa (texto e/ou até 5 arquivos de 25 MB), com progresso (0 a 1). */
+export function submitTurmaWork(tid: number, iid: number, text: string, files: File[], onProgress?: (p: number) => void): Promise<TSub> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", "/api/turmas/" + tid + "/items/" + iid + "/submission");
+    if (token) x.setRequestHeader("Authorization", "Bearer " + token);
+    x.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
+    x.onerror = () => reject(new Error("Sem conexão com o servidor. Confira se o backend está rodando."));
+    x.onload = () => {
+      let j: TSub & { detail?: unknown } = {} as TSub;
+      try { j = JSON.parse(x.responseText); } catch { /* */ }
+      if (x.status === 401 && token) { auth.clear(); onUnauth(); }
+      if (x.status >= 200 && x.status < 300 && j.status) resolve(j);
+      else if (x.status === 404 && !j.detail) reject(new Error("O servidor do Engram está desatualizado. Feche a janela preta do iniciar.bat e abra o iniciar.bat de novo."));
+      else reject(new Error(typeof j.detail === "string" ? j.detail : "Não deu para entregar (" + x.status + ")."));
+    };
+    const f = new FormData();
+    f.append("text", text);
+    files.forEach((fl) => f.append("files", fl, fl.name));
+    x.send(f);
+  });
+}
+
 /** Envia o áudio de uma lição (arquivo grande), com progresso (0 a 1). */
 export function uploadLesson(file: File, b: { name: string; collection_id: number; text_id: number; dur: number }, onProgress?: (p: number) => void): Promise<EnAudio> {
   return new Promise((resolve, reject) => {
@@ -289,6 +315,9 @@ export const api = {
   turmaItemDelete: (id: number, iid: number) => req<{ ok: boolean }>("/turmas/" + id + "/items/" + iid, { method: "DELETE" }),
   turmaItemOpen: (id: number, iid: number) => req<{ url: string; external: boolean }>("/turmas/" + id + "/items/" + iid + "/open"),
   turmaItemStudy: (id: number, iid: number, b: { materia_id?: number; name?: string }) => req<StudyOut>("/turmas/" + id + "/items/" + iid + "/study", { method: "POST", body: JSON.stringify(b) }),
+  turmaTarefa: (id: number, b: { title: string; inst: string; due: string | null; topic_id: number | null }) => req<TItem>("/turmas/" + id + "/items/tarefa", { method: "POST", body: JSON.stringify(b) }),
+  turmaSubCancel: (id: number, iid: number) => req<TSub>("/turmas/" + id + "/items/" + iid + "/submission", { method: "DELETE" }),
+  turmaSubOpen: (id: number, iid: number, uid: number, n: number) => req<{ url: string; external: boolean }>("/turmas/" + id + "/items/" + iid + "/submissions/" + uid + "/files/" + n + "/open"),
   turmaLinkPreview: (url: string) => req<LinkPreview>("/turmas/link/preview?url=" + encodeURIComponent(url)),
   turmaItemLink: (id: number, b: { url: string; title: string; message: string; topic_id: number | null }) => req<TItem>("/turmas/" + id + "/items/link", { method: "POST", body: JSON.stringify(b) }),
   security: () => req<SecurityInfo>("/security"),

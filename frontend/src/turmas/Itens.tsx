@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ItemType, LinkPreview, Materia, TItem, TItemDetail, TItems, TTopic, uploadTurmaFile } from "../api";
 import { Confirm, Dots, Ico } from "../components";
-import { ITEM_UI, ItemIcon, TI, useEsc, when } from "./shared";
+import { ITEM_UI, ItemIcon, StatusPill, TI, useEsc, when } from "./shared";
+import { DueChip, MyWork, openWith, TarefaDetalhe } from "./Tarefa";
 
 const MAX_MB = 25;
 const ACCEPT = ".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.mp3,.m4a,.wav,.ogg,.webm";
@@ -9,12 +10,7 @@ const LINK_OK = /^https?:\/\/\S+\.\S+/;
 const bytes = (n: number) => (n < 1024 ? n + " B" : n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toFixed(1).replace(".", ",") + " MB");
 
 /** Abre um material em outra aba. A aba é aberta já no clique (senão o navegador bloqueia) e recebe o endereço depois. */
-function openItem(tid: number, iid: number, fail: (m: string) => void) {
-  const w = window.open("about:blank", "_blank");
-  if (w) w.opener = null;
-  api.turmaItemOpen(tid, iid).then((r) => { if (w) w.location.href = r.url; else window.location.href = r.url; })
-    .catch((e) => { w?.close(); fail((e as Error).message); });
-}
+function openItem(tid: number, iid: number, fail: (m: string) => void) { openWith(() => api.turmaItemOpen(tid, iid), fail); }
 
 /** Miniatura desenhada do arquivo (a miniatura real fica para depois). */
 function Thumb({ type, video }: { type: ItemType; video?: boolean }) {
@@ -31,6 +27,8 @@ export function Itens({ tid, data, err, lead, owner, sel, setSel, refresh, say, 
   refresh: () => void; say: (m: string) => void; editTopic: (t: TTopic) => void; moveItem: (it: TItem) => void;
 }) {
   const [tf, setTf] = useState("all");
+  const [kf, setKf] = useState<"all" | "atv" | "mat">("all");
+  const [mine, setMine] = useState(false);
   const [acOpen, setAcOpen] = useState<Record<number, boolean>>({});
   const [tpOff, setTpOff] = useState<Record<number, boolean>>({});
   const [ask, setAsk] = useState<{ title: string; body: string; cta: string; go: () => Promise<void> } | null>(null);
@@ -40,7 +38,9 @@ export function Itens({ tid, data, err, lead, owner, sel, setSel, refresh, say, 
   if (err && !data) return <p className="err" role="alert">{err}</p>;
   if (!data) return <p className="mu ex-empty" role="status">Carregando os materiais...</p>;
 
-  const { topics, items } = data;
+  const { topics, items: every } = data;
+  const items = every.filter((x) => kf === "all" || x.kind === kf);
+  const hasAtv = every.some((x) => x.kind === "atv");
   const filter = tf === "all" || topics.some((t) => String(t.id) === tf) ? tf : "all";
   type Group = { topic: TTopic | null; rows: TItem[] };
   const all: Group[] = [{ topic: null, rows: items.filter((x) => x.topic_id === null) }, ...topics.map((t): Group => ({ topic: t, rows: items.filter((x) => x.topic_id === t.id) }))];
@@ -67,7 +67,15 @@ export function Itens({ tid, data, err, lead, owner, sel, setSel, refresh, say, 
             </select>
           </label>
         )}
+        {every.length > 0 && hasAtv && (
+          <label className="tm-tsel"><span className="mu">Mostrar</span>
+            <select className="field" value={kf} onChange={(e) => setKf(e.target.value as "all" | "atv" | "mat")} aria-label="Filtro de tipo">
+              <option value="all">Tudo</option><option value="atv">Atividades</option><option value="mat">Materiais</option>
+            </select>
+          </label>
+        )}
         <span style={{ flex: 1 }} />
+        {!lead && hasAtv && <button type="button" className="btn2 tm-sm" onClick={() => setMine(true)}><Ico d={ITEM_UI.tarefa.d} s={15} /><span>Seus trabalhos</span></button>}
         {items.length > 0 && <button type="button" className="btn2 tm-sm" onClick={collapse} aria-label={anyOpen ? "Recolher tudo" : "Expandir tudo"}><Ico d="M7 15l5-5 5 5" s={15} /><span className="tm-lbl">{anyOpen ? "Recolher tudo" : "Expandir tudo"}</span></button>}
       </div>
 
@@ -92,9 +100,12 @@ export function Itens({ tid, data, err, lead, owner, sel, setSel, refresh, say, 
               <div className="tm-acl">
                 {rows.map((x) => {
                   const exp = !!acOpen[x.id];
+                  const atv = x.kind === "atv";
                   const menu = [
                     { label: "Mover para tema...", onClick: () => moveItem(x) },
-                    ...(x.mine || owner ? [{ label: "Tirar da turma...", danger: true, onClick: () => setAsk({
+                    ...(x.mine || owner ? [{ label: atv ? "Apagar atividade..." : "Tirar da turma...", danger: true, onClick: () => setAsk(atv ? {
+                      title: "Apagar a atividade “" + x.title + "”?", body: "A atividade some da turma e do mural, e as entregas dos alunos são apagadas. Não dá para desfazer.", cta: "Apagar atividade",
+                      go: async () => { await api.turmaItemDelete(tid, x.id); say("Atividade apagada"); refresh(); } } : {
                       title: "Tirar “" + x.title + "” da turma?", body: "A turma deixa de ver este material e o cartão dele some do mural. Quem já estudou o PDF guarda o que fez na própria matéria.", cta: "Tirar da turma",
                       go: async () => { await api.turmaItemDelete(tid, x.id); say("Material tirado da turma"); refresh(); } }) }] : []),
                   ];
@@ -104,15 +115,16 @@ export function Itens({ tid, data, err, lead, owner, sel, setSel, refresh, say, 
                         <button type="button" className="tm-acb" aria-expanded={exp} onClick={() => setAcOpen((o) => ({ ...o, [x.id]: !exp }))}>
                           <ItemIcon type={x.type} />
                           <span className="tm-actw"><span className="tm-act">{x.title}</span><span className="tm-acs">{x.meta} · {when(x.at)}</span></span>
-                          <span className="tm-acm">Item postado: {when(x.at)}</span>
+                          {atv && <span className="tm-acd"><DueChip due={x.due} late={x.my?.status === "late"} />{x.my ? <StatusPill s={x.my.status} /> : x.stats && <span className="badge tm-pill">{x.stats.done} de {x.stats.total} entregaram</span>}</span>}
+                          <span className="tm-acm">{atv ? "Postada: " : "Item postado: "}{when(x.at)}</span>
                           <span className="tm-chev"><Ico d="M6 9l6 6 6-6" s={18} /></span>
                         </button>
                         {lead && <Dots label="Mais ações do item" items={menu} />}
                       </div>
                       {exp && (
                         <div className="tm-acx">
-                          <div className="tm-fc"><span className="tm-fct"><b>{x.title}</b><span className="mu">{ITEM_UI[x.type]?.label} · {x.meta.split(" · ").slice(1).join(" · ")}</span></span><Thumb type={x.type} video={/youtu|vimeo/i.test(x.meta)} /></div>
-                          <div className="tm-acf"><span className="mu tm-small">por {x.who.name}{x.mine ? " (você)" : ""}</span><span style={{ flex: 1 }} /><button type="button" className="btn2 tm-sm" onClick={() => setSel(x.id)}>Ver material</button></div>
+                          {atv ? (x.inst ? <p className="tm-ptx2 tm-inst">{x.inst}</p> : <p className="mu tm-small">Sem instruções.</p>) : <div className="tm-fc"><span className="tm-fct"><b>{x.title}</b><span className="mu">{ITEM_UI[x.type]?.label} · {x.meta.split(" · ").slice(1).join(" · ")}</span></span><Thumb type={x.type} video={/youtu|vimeo/i.test(x.meta)} /></div>}
+                          <div className="tm-acf"><span className="mu tm-small">por {x.who.name}{x.mine ? " (você)" : ""}</span><span style={{ flex: 1 }} /><button type="button" className="btn2 tm-sm" onClick={() => setSel(x.id)}>{atv ? "Ver atividade" : "Ver material"}</button></div>
                         </div>
                       )}
                     </div>
@@ -124,7 +136,9 @@ export function Itens({ tid, data, err, lead, owner, sel, setSel, refresh, say, 
           </section>
         );
       })}
-      {items.length === 0 && topics.length === 0 && <p className="mu ex-empty">Nada aqui ainda.{lead ? " Use o Criar para adicionar um material ou um tema." : " Os materiais dos líderes aparecem aqui."}</p>}
+      {every.length === 0 && topics.length === 0 && <p className="mu ex-empty">Nada aqui ainda.{lead ? " Use o Criar para adicionar uma atividade, um material ou um tema." : " As atividades e os materiais dos líderes aparecem aqui."}</p>}
+      {every.length > 0 && items.length === 0 && <p className="mu ex-empty">Nada desse tipo ainda.</p>}
+      {mine && <MyWork items={every} onClose={() => setMine(false)} onOpen={(id) => { setMine(false); setSel(id); }} />}
 
       {ask && <Confirm title={ask.title} body={ask.body} cta={ask.cta} busy={busy} onCancel={() => !busy && setAsk(null)} onConfirm={confirm} />}
     </div>
@@ -138,6 +152,7 @@ function Detalhe({ tid, iid, lead, owner, back, say }: { tid: number; iid: numbe
   const [busy, setBusy] = useState(false);
   const [ask, setAsk] = useState(false);
   const [study, setStudy] = useState(false);
+  const atv = d?.kind === "atv";
   useEffect(() => { setD(null); setErr(""); api.turmaItem(tid, iid).then(setD).catch((e) => setErr((e as Error).message)); }, [tid, iid]);
 
   const backBtn = <button type="button" className="lk ex-bk" onClick={back}><Ico d={TI.back} s={16} />Atividades</button>;
@@ -147,7 +162,7 @@ function Detalhe({ tid, iid, lead, owner, back, say }: { tid: number; iid: numbe
   const canRemove = lead && (d.mine || owner);
   const remove = async () => {
     setBusy(true);
-    try { await api.turmaItemDelete(tid, d.id); say("Material tirado da turma"); back(); } catch (e) { say((e as Error).message); setBusy(false); setAsk(false); }
+    try { await api.turmaItemDelete(tid, d.id); say(d.kind === "atv" ? "Atividade apagada" : "Material tirado da turma"); back(); } catch (e) { say((e as Error).message); setBusy(false); setAsk(false); }
   };
   const open = () => openItem(tid, d.id, say);
 
@@ -157,10 +172,10 @@ function Detalhe({ tid, iid, lead, owner, back, say }: { tid: number; iid: numbe
       <div className="tm-dh">
         <ItemIcon type={d.type} big />
         <div><h2 className="tm-dt">{d.title}</h2><p className="mu tm-dm">{ITEM_UI[d.type]?.label} · por {d.who.name}{d.mine ? " (você)" : ""} · {when(d.at)}</p></div>
-        {canRemove && <Dots label="Mais ações do material" items={[{ label: "Tirar da turma...", danger: true, onClick: () => setAsk(true) }]} />}
+        {canRemove && <Dots label={atv ? "Mais ações da atividade" : "Mais ações do material"} items={[{ label: atv ? "Apagar atividade..." : "Tirar da turma...", danger: true, onClick: () => setAsk(true) }]} />}
       </div>
 
-      {d.type === "link" ? (
+      {d.kind === "atv" ? <TarefaDetalhe tid={tid} d={d} setD={setD} lead={lead} say={say} /> : d.type === "link" ? (
         <button type="button" className="tm-lnk" onClick={open}>
           <span className={"tm-lth" + (d.video ? " video" : "")}><Ico d={d.video ? TI.play : ITEM_UI.link.d} s={26} /></span>
           <span><b>{d.title}</b><span className="mu">{d.domain}{d.video ? " · vídeo" : ""}</span></span>
@@ -176,8 +191,9 @@ function Detalhe({ tid, iid, lead, owner, back, say }: { tid: number; iid: numbe
         </div>
       )}
 
-      {ask && <Confirm title={"Tirar “" + d.title + "” da turma?"} body="A turma deixa de ver este material e o cartão dele some do mural. Quem já estudou o PDF guarda o que fez na própria matéria."
-        cta="Tirar da turma" busy={busy} onCancel={() => !busy && setAsk(false)} onConfirm={remove} />}
+      {ask && <Confirm title={atv ? "Apagar a atividade “" + d.title + "”?" : "Tirar “" + d.title + "” da turma?"}
+        body={atv ? "A atividade some da turma e do mural, e as entregas dos alunos são apagadas. Não dá para desfazer." : "A turma deixa de ver este material e o cartão dele some do mural. Quem já estudou o PDF guarda o que fez na própria matéria."}
+        cta={atv ? "Apagar atividade" : "Tirar da turma"} busy={busy} onCancel={() => !busy && setAsk(false)} onConfirm={remove} />}
       {study && <StudyDialog tid={tid} iid={d.id} onClose={() => setStudy(false)} say={say} />}
     </div>
   );

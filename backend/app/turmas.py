@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from . import profiles
 from .db import get_db
-from .models import Friendship, Turma, TurmaComment, TurmaItem, TurmaMember, TurmaPost, TurmaTopic, User
+from .models import Friendship, Turma, TurmaComment, TurmaItem, TurmaMember, TurmaPost, TurmaSubmission, TurmaTopic, User
 from .security import current_user
 
 router = APIRouter(prefix="/api/turmas")
@@ -113,13 +113,22 @@ def _inviter(db: Session, m: TurmaMember) -> str:
     return (u.display_name or u.username) if u else "Um líder"
 
 
+def _pending(db: Session, tid: int, uid: int) -> int:
+    """Atividades da turma que a pessoa ainda não entregou."""
+    return db.scalar(select(func.count()).select_from(TurmaItem).where(
+        TurmaItem.turma_id == tid, TurmaItem.kind == "atv",
+        ~select(TurmaSubmission.item_id).where(TurmaSubmission.item_id == TurmaItem.id, TurmaSubmission.user_id == uid).exists())) or 0
+
+
 def _card(db: Session, t: Turma, m: TurmaMember) -> dict:
     ow = _owner_of(db, t.id)
+    pend = _pending(db, t.id, m.user_id) if m.status == "ativo" and m.role == "membro" else 0
+    last = (f"{pend} atividade pendente" if pend == 1 else f"{pend} atividades pendentes") if pend else (_last_post(db, t.id) if m.status == "ativo" else "")
     return {"id": t.id, "name": t.name, "kind": t.kind, "color": t.color, "pat": t.pat, "role": m.role, "status": m.status,
             "n": _count(db, t.id), "approve": t.approve,
             "leader": {"name": (ow.display_name or ow.username) if ow else "", "me": bool(ow and ow.id == m.user_id),
                        "avatar": profiles.avatar_of(ow) if ow else profiles.DEFAULT_AVATAR},
-            "last": _last_post(db, t.id) if m.status == "ativo" else "",
+            "last": last, "pending": pend,
             "by": _inviter(db, m) if m.status == "convidado" else ""}
 
 
@@ -382,6 +391,7 @@ def sair(tid: int, user: User = Depends(current_user), db: Session = Depends(get
         raise HTTPException(404, "Turma não encontrada.")
     if m.role == "dono":
         raise HTTPException(400, "O dono não pode sair. Passe a posse para outra pessoa ou apague a turma.")
+    _drop_member_subs(db, tid, user.id)
     db.delete(m)
     db.commit()
     return {"ok": True}
@@ -474,7 +484,9 @@ def mudar_papel(tid: int, uid: int, body: RoleIn, user: User = Depends(current_u
 @router.delete("/{tid}/members/{uid}")
 def remover(tid: int, uid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     t, me = _turma(db, tid, user, lead=True)
-    db.delete(_target(db, t, me, uid))
+    tgt = _target(db, t, me, uid)
+    _drop_member_subs(db, tid, tgt.user_id)
+    db.delete(tgt)
     db.commit()
     return _detail(db, t, me)
 
@@ -509,7 +521,25 @@ def _drop_posts(db: Session, cond) -> None:
 
 
 def _item_brief(it: TurmaItem) -> dict:
-    return {"id": it.id, "kind": it.kind, "type": it.type, "title": it.title, "meta": it.meta}
+    return {"id": it.id, "kind": it.kind, "type": it.type, "title": it.title, "meta": it.meta,
+            "due": _aware(it.due_at).isoformat() if it.due_at else None}
+
+
+def _drop_subs(db: Session, cond) -> None:
+    """Apaga entregas que casam com a condição, junto com os arquivos delas."""
+    for sub in db.scalars(select(TurmaSubmission).where(cond)).all():
+        for f in json.loads(sub.files_json or "[]"):
+            try:
+                (FILES / f.get("stored", "x")).unlink(missing_ok=True)
+            except OSError:
+                pass
+        db.delete(sub)
+    db.flush()
+
+
+def _drop_member_subs(db: Session, tid: int, uid: int) -> None:
+    """Quem sai (ou é removido) leva as próprias entregas junto."""
+    _drop_subs(db, (TurmaSubmission.user_id == uid) & TurmaSubmission.item_id.in_(select(TurmaItem.id).where(TurmaItem.turma_id == tid)))
 
 
 def _drop_items(db: Session, cond) -> None:
@@ -524,6 +554,7 @@ def _drop_items(db: Session, cond) -> None:
                 pass
     ids = [it.id for it in items]
     if ids:
+        _drop_subs(db, TurmaSubmission.item_id.in_(ids))
         _drop_posts(db, TurmaPost.item_id.in_(ids))
         db.execute(delete(TurmaItem).where(TurmaItem.id.in_(ids)))
 
@@ -631,6 +662,7 @@ def drop_user_turmas(db: Session, uid: int) -> None:
     """Quem tinha turma passa a posse (a um líder, senão ao membro mais antigo); turma sem mais ninguém é apagada."""
     _drop_posts(db, TurmaPost.user_id == uid)
     _drop_items(db, TurmaItem.user_id == uid)
+    _drop_subs(db, TurmaSubmission.user_id == uid)
     db.execute(delete(TurmaComment).where(TurmaComment.user_id == uid))
     for m in db.scalars(select(TurmaMember).where(TurmaMember.user_id == uid)).all():
         tid = m.turma_id

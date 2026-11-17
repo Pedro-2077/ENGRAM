@@ -204,3 +204,111 @@ def test_estudar_escolhendo_a_materia(client, files):
     assert n["materia"] == "Meu Banco" and n["created_materia"] is True
     d = client.post(f"/api/turmas/{tid}/items/{pdf}/study", headers=hb).json()  # sem nada: matéria com o nome da turma
     assert d["materia"] == "Banco de Dados"
+
+
+# ---------- Tarefa (atividade com entrega) ----------
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+
+def iso(days=0, hours=0):
+    return (datetime.now(timezone.utc) + timedelta(days=days, hours=hours)).isoformat()
+
+
+def mk_tarefa(client, h, tid, **kw):
+    body = {"title": "Lista 3 - Normalização", "inst": "Resolva as questões 1 a 5.", **kw}
+    return client.post(f"/api/turmas/{tid}/items/tarefa", json=body, headers=h)
+
+
+def test_tarefa_criar_prazo_e_permissoes(client, files):
+    (ha, a), (hb, b), _ = three(client)
+    tid = mk(client, ha, invite=[b["id"]])["id"]
+    assert mk_tarefa(client, hb, tid).status_code == 403  # membro não cria atividade
+    assert mk_tarefa(client, ha, tid, title="  ").status_code == 422
+    assert mk_tarefa(client, ha, tid, due=iso(hours=-1)).status_code == 422  # prazo no passado
+    assert mk_tarefa(client, ha, tid, due="2099-01-01T10:00:00").status_code == 422  # sem fuso
+    r = mk_tarefa(client, ha, tid, due=iso(days=2))
+    assert r.status_code == 200, r.text
+    it = r.json()
+    assert it["kind"] == "atv" and it["type"] == "tarefa" and it["due"] and it["inst"].startswith("Resolva") and it["stats"] == {"done": 0, "total": 1}
+    # aparece no mural como cartão automático
+    feed = client.get(f"/api/turmas/{tid}/posts", headers=hb).json()
+    assert feed[0]["ref"]["id"] == it["id"] and feed[0]["ref"]["kind"] == "atv"
+    # membro vê a própria situação
+    lst = client.get(f"/api/turmas/{tid}/items", headers=hb).json()["items"]
+    assert lst[0]["my"]["status"] == "pend" and "stats" not in lst[0]
+    # sem prazo também vale
+    assert mk_tarefa(client, ha, tid, title="Sem prazo").json()["due"] is None
+
+
+def test_tarefa_entregar_cancelar_e_ver_entregas(client, files):
+    (ha, a), (hb, b), (hc, c) = three(client)
+    tid = mk(client, ha, invite=[b["id"], c["id"]])["id"]
+    it = mk_tarefa(client, ha, tid, due=iso(days=1)).json()
+    base = f"/api/turmas/{tid}/items/{it['id']}"
+    # cartão da turma conta pendências do membro
+    card = [x for x in client.get("/api/turmas", headers=hb).json() if x["id"] == tid][0]
+    assert card["pending"] == 1 and "pendente" in card["last"]
+    # líder não entrega; vazio não entrega
+    assert client.post(base + "/submission", data={"text": "oi"}, headers=ha).status_code == 403
+    assert client.post(base + "/submission", data={"text": "  "}, headers=hb).status_code == 422
+    assert client.post(base + "/submission", files={"files": ("x.exe", b"MZ" + b"\x00" * 30)}, headers=hb).status_code == 415
+    assert list(files.iterdir()) == []  # nada sobrou no disco da tentativa que falhou
+    # entrega com texto + arquivo
+    r = client.post(base + "/submission", data={"text": "Segue minha resolução"}, files=[("files", ("lista.pdf", PDF))], headers=hb)
+    assert r.status_code == 200, r.text
+    my = r.json()
+    assert my["status"] == "sent" and my["text"] == "Segue minha resolução" and my["files"][0]["name"] == "lista.pdf" and len(list(files.iterdir())) == 1
+    assert client.post(base + "/submission", data={"text": "de novo"}, headers=hb).status_code == 409
+    d = client.get(base, headers=hb).json()
+    assert d["my"]["status"] == "sent" and "subs" not in d
+    card = [x for x in client.get("/api/turmas", headers=hb).json() if x["id"] == tid][0]
+    assert card["pending"] == 0
+    # líder vê quem entregou e abre o arquivo; outro aluno não vê nem abre
+    dl = client.get(base, headers=ha).json()
+    assert dl["stats"] == {"done": 1, "total": 2}
+    by = {x["who"]["username"]: x for x in dl["subs"]}
+    assert by["bruno"]["status"] == "sent" and by["bruno"]["files"][0]["n"] == 0 and by["carla"]["status"] == "pend" and by["carla"]["files"] == []
+    op = base + f"/submissions/{b['id']}/files/0/open"
+    assert client.get(op, headers=hc).status_code == 403
+    u = client.get(op, headers=ha).json()
+    f = client.get(u["url"])
+    assert f.status_code == 200 and f.content == PDF and f.headers["content-disposition"].startswith("inline")
+    assert client.get(op, headers=hb).status_code == 200  # o próprio autor também abre
+    assert client.get(base + f"/submissions/{b['id']}/files/9/open", headers=ha).status_code == 404
+    # cancelar entrega apaga o arquivo e volta a pendente
+    assert client.delete(base + "/submission", headers=hc).status_code == 404
+    assert client.delete(base + "/submission", headers=hb).json()["status"] == "pend"
+    assert list(files.iterdir()) == []
+    assert client.get(base, headers=ha).json()["stats"]["done"] == 0
+
+
+def test_tarefa_atrasada_e_entrega_fora_do_prazo(client, files):
+    (ha, a), (hb, b), _ = three(client)
+    tid = mk(client, ha, invite=[b["id"]])["id"]
+    it = mk_tarefa(client, ha, tid, due=iso(days=1)).json()
+    base = f"/api/turmas/{tid}/items/{it['id']}"
+    with SessionLocal() as db:  # o prazo venceu ontem
+        x = db.get(TurmaItem, it["id"])
+        x.due_at = datetime.now(timezone.utc) - timedelta(days=1)
+        db.commit()
+    assert client.get(base, headers=hb).json()["my"]["status"] == "late"
+    assert client.post(base + "/submission", data={"text": "atrasado mas vai"}, headers=hb).json()["status"] == "sent_late"
+    assert client.get(base, headers=ha).json()["subs"][0]["status"] == "sent_late"
+
+
+def test_tarefa_limpeza_ao_sair_remover_e_apagar(client, files):
+    (ha, a), (hb, b), (hc, c) = three(client)
+    tid = mk(client, ha, invite=[b["id"], c["id"]])["id"]
+    it = mk_tarefa(client, ha, tid).json()
+    base = f"/api/turmas/{tid}/items/{it['id']}"
+    for h in (hb, hc):
+        assert client.post(base + "/submission", data={"text": "ok"}, files=[("files", ("a.pdf", PDF))], headers=h).status_code == 200
+    assert len(list(files.iterdir())) == 2
+    assert client.post(f"/api/turmas/{tid}/leave", headers=hb).status_code == 200  # sair leva a entrega
+    assert len(list(files.iterdir())) == 1
+    assert client.delete(f"/api/turmas/{tid}/members/{c['id']}", headers=ha).status_code == 200  # remover também
+    assert list(files.iterdir()) == []
+    # apagar a atividade apaga entregas e arquivos
+    client.post(f"/api/turmas/{tid}/members", json={"user_id": c["id"]}, headers=ha)
+    it2 = mk_tarefa(client, ha, tid, title="Outra").json()
+    assert client.delete(f"/api/turmas/{tid}/items/{it2['id']}", headers=ha).status_code == 200

@@ -50,7 +50,7 @@ def migrate() -> None:
     if insp.has_table("turma_posts"):
         adds["turma_posts"] = [("item_id", "INTEGER REFERENCES turma_items(id) ON DELETE CASCADE")]
     if insp.has_table("turma_items"):
-        adds["turma_items"] = [("topic_id", "INTEGER REFERENCES turma_topics(id) ON DELETE SET NULL")]
+        adds["turma_items"] = [("topic_id", "INTEGER REFERENCES turma_topics(id) ON DELETE SET NULL"), ("due_at", "TIMESTAMP WITH TIME ZONE" if pg else "DATETIME")]
     if insp.has_table("turma_members"):
         adds["turma_members"] = [("invited_by", "INTEGER REFERENCES users(id) ON DELETE SET NULL")]
         if pg:  # a coluna status nasceu com 8 letras; "convidado" tem 9
