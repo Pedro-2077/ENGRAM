@@ -10,14 +10,14 @@ Legenda: [ ] a fazer · [x] feito
 
 ## Parte 1 — Antes do deploy (código)
 
-1. [ ] **IP real atrás do proxy** (só servidor, sem mockup)
+1. [x] **IP real atrás do proxy** (só servidor, sem mockup)
    No servidor, todo mundo chega por um "porteiro" (proxy). Hoje o limite de tentativas
    (ratelimit) usa o IP de quem chama; sem ajuste, todos os usuários teriam o IP do porteiro
    e um usuário errando a senha travaria o login de todo mundo.
    Fazer: ler o IP real do cabeçalho do proxy só quando o servidor estiver configurado para
    confiar nele (variável de ambiente), nunca por padrão.
 
-2. [ ] **Confirmar o e-mail ao criar conta** (tem tela nova → mockup antes)
+2. [x] **Confirmar o e-mail ao criar conta** (tem tela nova → mockup antes)
    Motivo: no teste de 16/11 a conta estava com `pedro@gmail.com` (e-mail de outra pessoa) e o
    "Esqueci a senha" mandou o link para um estranho. A conta só fica confirmada depois que a
    pessoa clica no link que chegou no e-mail dela. Pensar: o que a conta não confirmada pode
