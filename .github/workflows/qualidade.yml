@@ -48,7 +48,7 @@ jobs:
         with:
           fetch-depth: 0  # olha o histórico inteiro, não só o último commit
       - name: Nenhuma chave ou senha no código (gitleaks)
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-python@v5
