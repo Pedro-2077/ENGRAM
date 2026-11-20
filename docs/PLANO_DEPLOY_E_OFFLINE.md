@@ -30,60 +30,84 @@ Legenda: [ ] a fazer · [x] feito
 4. [x] **Criptografar o segredo do 2FA no banco** (só servidor). Espera o commit do item 3,
    porque mexe em models.py e db.py.
 
-5. [ ] **Banco e arquivos no servidor**
-   - Banco: PostgreSQL com backup automático (no PC hoje é arquivo local).
-   - Arquivos (áudios, imagens, PDFs em backend/media): disco permanente do servidor ou um
-     "depósito" na nuvem (armazenamento de objetos).
-   - Passar os dados do PC para o banco do servidor, uma vez só.
+5. [x] **Separar modo local (PC) e produção (servidor)** — 20/11/2026
+   Uma chave só, `APP_ENV`: `local` no PC (arquivos na pasta, e-mail na outbox) e `production` no
+   servidor (já vem no `Dockerfile`). Em produção o servidor confere todas as peças na partida e
+   **não liga** se faltar alguma, dizendo o que falta (`config.production_problems`). Em produção a
+   documentação automática da API (`/docs`) fica desligada. Modelo das variáveis em `backend/.env.example`.
 
-6. [ ] **Política de Privacidade** (LGPD: o app guarda e-mails e dados de estudo). Pode vir
+6. [x] **Arquivos fora do servidor (depósito S3)** — 20/11/2026
+   `backend/app/storage.py`: `STORAGE=local` (pasta, como antes) ou `STORAGE=s3` (Neon Object
+   Storage; serve também para Cloudflare R2 só mudando as variáveis). Cada arquivo tem uma
+   **etiqueta fixa** (a chave: `<id>.<ext>` ou `turmas/<id>.<ext>`), a mesma no PC e na nuvem; é por
+   ela que o offline vai guardar arquivos no aparelho. O servidor confere quem pode ver e devolve um
+   **ticket** (link assinado de 6 h, redirecionamento 302) que leva o navegador direto ao depósito:
+   o arquivo não passa pelo servidor (o Render grátis tem tráfego limitado). Exceção: quando o app
+   lê o áudio por código ("Marcar automático" do inglês), pede `?via=app` e o servidor entrega os
+   bytes (o depósito fica em outro endereço e o navegador bloquearia).
+   Mudança dos arquivos do PC: `python -m app.subir_arquivos` (só conta) e `--enviar` (sobe; pula o
+   que já está lá, dá para repetir).
+
+7. [x] **Pipeline mínima de qualidade e segurança (grátis)** — 20/11/2026
+   `.github/workflows/qualidade.yml` a cada push: testes do servidor, telas compilam, segredos
+   vazados (gitleaks; `.gitleaksignore` só com as senhas de mentira dos testes), bibliotecas com
+   falha conhecida (pip-audit e npm audit). `.github/dependabot.yml`: avisos semanais de atualização.
+   Já na primeira rodada achou a `python-jose` com falha sem correção → trocada pela `PyJWT`.
+   Foco é o mínimo; nada de ferramentas pesadas antes do primeiro deploy.
+
+8. [ ] **Política de Privacidade** (LGPD: o app guarda e-mails e dados de estudo). Pode vir
    logo depois do primeiro deploy.
 
-7. [ ] **Login por cookie httpOnly** em vez do token guardado no navegador (mais seguro).
-   Depende da hospedagem escolhida; pode vir depois do primeiro deploy.
+9. [ ] **Login por cookie httpOnly** em vez do token guardado no navegador (mais seguro).
+   Pode vir depois do primeiro deploy.
 
-## Parte 2 — Dia do deploy (configuração, sem código)
+## Parte 2 — Deploy grátis (configuração)
 
-Hospedagem escolhida em 17/11/2026: **Railway** (plano Hobby, US$ 5/mês com US$ 5 de uso incluídos).
-O projeto já está pronto para ele: `Dockerfile` (monta as telas e o servidor num container só),
-`.dockerignore` (nunca leva `.env`, chaves, banco ou arquivos locais) e `railway.json` (saúde em
-`/api/health`, 1 cópia só, reinicia se cair).
+Decidido em 20/11/2026: **tudo grátis**. Railway saiu (o teste grátis acabou), Oracle saiu (pede CNPJ
+ativo), banco do Render saiu (é apagado em 30 dias). Conferido nos sites oficiais em 20/11/2026.
 
-Serviços no Railway: **Engram** (este repositório, do GitHub) + **PostgreSQL** + um **volume** (disco
-permanente) montado em `/data` no serviço Engram.
+| Peça | Serviço | Grátis | Cuidado |
+|---|---|---|---|
+| Servidor (a "cozinha") | **Render** (Web Service, Docker), região Virgínia | 750 h/mês (dá 1 serviço ligado o mês todo) | dorme após 15 min sem visita (~1 min para acordar); sem disco permanente; tráfego de saída limitado (sem cartão, passa do limite = suspenso até o mês seguinte) |
+| Banco (o "caderno") | **Neon** PostgreSQL, região `aws-us-east-1` (Virgínia) | 1 GB, 100 CU-horas/mês, volta no tempo até 6 h | dorme após 5 min sem uso (bom: só gasta horas quando alguém usa) |
+| Arquivos (o "depósito") | **Neon Object Storage** (bucket privado, mesmo projeto) | 5 GB | serviço novo; se der problema ou faltar espaço, trocar para Cloudflare R2 (10 GB) só pelas variáveis |
+| Despertador | **UptimeRobot** chamando `/api/health` a cada 5 min | 50 monitores | `/api/health` **não toca no banco**: o servidor fica acordado sem gastar as horas do Neon |
 
-Variáveis do serviço Engram:
+Variáveis do serviço no Render (nunca no GitHub):
 | Variável | Valor |
 |---|---|
-| `DATABASE_URL` | referência ao PostgreSQL do Railway (`${{Postgres.DATABASE_URL}}`) |
-| `SECRET_KEY` | chave nova e longa (sem ela o servidor nem liga, de propósito) |
-| `DATA_KEY` | a mesma chave que embaralhou o 2FA no PC (ver abaixo) |
-| `MEDIA_DIR` | `/data/media` (imagens, áudios e materiais das Turmas no disco permanente) |
+| `APP_ENV` | `production` (já vem no Dockerfile) |
+| `DATABASE_URL` | endereço do banco no Neon |
+| `SECRET_KEY` | chave nova e longa (nunca a do PC) |
+| `DATA_KEY` | a chave que embaralhou o 2FA no PC (a SECRET_KEY do PC) — ver abaixo |
+| `STORAGE` | `s3` |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | do depósito no Neon (credencial com `storage:read` + `storage:write`) |
 | `PROXY_HOPS` | `1` |
-| `APP_URL` | `https://<dominio>` (ou o endereço `.up.railway.app` até o domínio sair) |
+| `APP_URL` | `https://<serviço>.onrender.com` (depois o domínio) |
 | `CORS_ORIGINS` | o mesmo endereço do `APP_URL` |
 | `BREVO_API_KEY`, `EMAIL_FROM`, `EMAIL_FROM_NAME` | os do Brevo (com a chave nova) |
 | `AI_PROVIDER` e chaves de IA | como no `.env` do PC, se houver chave geral |
 
+Ordem:
+- [ ] Neon: criar conta e projeto (Virgínia), pegar o `DATABASE_URL`; criar bucket privado e credencial.
+- [ ] Render: Web Service ligado ao GitHub (Docker), variáveis acima, publicar só depois que a
+      pipeline passar (conferir a opção no painel).
+- [ ] Mudança de casa: banco do PC → Neon (cópia completa), arquivos → depósito (`subir_arquivos`).
+- [ ] `DATA_KEY` = a mesma chave do PC (no PC, sem DATA_KEY, ela vem da SECRET_KEY do PC). Se não
+      bater, o código do app autenticador não confere: entrar com um código de reserva e ligar as
+      duas etapas de novo.
+- [ ] UptimeRobot: monitor HTTP em `https://<serviço>.onrender.com/api/health`, a cada 5 min.
+- [ ] Teste no celular e no computador. O PC vira só a "oficina" (testes); a nuvem é a casa oficial.
+      Não apagar nada do PC nos primeiros dias.
+- [ ] Rodar com 1 processo só (o limite de tentativas fica na memória do processo; já no Dockerfile).
 
-- [ ] Escolher a hospedagem. Sugestão: **Railway** (Pedro já usa no Cariocars; roda o servidor
-      e o PostgreSQL juntos e publica sozinho a cada push no GitHub).
-- [ ] Domínio do Engram (GitHub Student Developer Pack → Name.com, ex.: `.app`) + HTTPS.
-- [ ] `SECRET_KEY` nova e longa (nunca a do PC).
-- [ ] `DATA_KEY` (a chave que embaralha o segredo das duas etapas): na hora de passar os dados do PC
-      para o servidor, usar a MESMA chave do PC (no PC, sem DATA_KEY, ela vem da SECRET_KEY do PC).
-      Se não bater, o código do app autenticador não confere: entrar com um código de reserva e
-      ligar as duas etapas de novo.
-- [ ] `APP_URL` = endereço do domínio (é o que vai nos links dos e-mails; a logo do e-mail
-      passa a aparecer no Gmail).
-- [ ] Brevo: autenticar o domínio (SPF, DKIM, DMARC) e trocar `EMAIL_FROM` para algo como
-      `contato@<dominio>`.
+Depois:
+- [ ] Domínio do Engram (GitHub Student Developer Pack → Name.com) + HTTPS; trocar `APP_URL` e `CORS_ORIGINS`.
+- [ ] Brevo: autenticar o domínio (SPF, DKIM, DMARC) e trocar `EMAIL_FROM` para `contato@<dominio>`.
 - [ ] Brevo: **trocar a chave de API** (a atual apareceu no chat em 16/11). Nova chave:
       acesso Restrito, só "E-mails transacionais = Todos".
-- [ ] Brevo: **religar o bloqueio de IP das chaves de API**, autorizando só o IP do servidor
-      (hoje está desligado porque o IP de casa muda).
-- [ ] `CORS_ORIGINS` com o domínio.
-- [ ] Rodar com 1 processo só (o limite de tentativas fica na memória do processo).
+- [ ] Brevo: religar o bloqueio de IP das chaves de API com os IPs de saída do Render (conferir no painel).
+- [ ] `railway.json` pode sair do repositório (não usamos mais o Railway).
 
 ## Parte 3 — Depois do deploy: Engram offline ("offline-first")
 
@@ -113,6 +137,13 @@ Peças técnicas:
   costuma não acontecer, e se acontecer a nuvem tem tudo (baixa de novo).
 - **Login**: a primeira entrada no aparelho precisa de internet.
 - **Turmas**: offline mostra como estava na última sincronização.
+
+### Ligação com a estrutura do deploy
+- O app abre do aparelho: o servidor dormindo (Render grátis) só atrasa a sincronização, não a tela.
+- Arquivos guardados no aparelho **pela etiqueta fixa** (a chave do depósito), nunca pelo endereço
+  do ticket (o ticket vence em horas). Para baixar por código, usar `?via=app` (ou liberar CORS no
+  depósito, se o Neon permitir).
+- A sincronização vai precisar de "data da última mudança" nos dados (entra nas fases abaixo).
 
 ### Fases (cada uma com mockup quando tiver algo visível)
 1. [ ] **Abrir offline e ver** tudo como estava na última sincronização (só leitura) +
