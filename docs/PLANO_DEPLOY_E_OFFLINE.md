@@ -89,21 +89,28 @@ Variáveis do serviço no Render (nunca no GitHub):
 | `AI_PROVIDER` e chaves de IA | como no `.env` do PC, se houver chave geral |
 
 Ordem:
-- [ ] Neon: criar conta e projeto (Virgínia), pegar o `DATABASE_URL`; criar bucket privado e credencial.
-- [ ] Render: Web Service ligado ao GitHub (Docker), variáveis acima, publicar só depois que a
-      pipeline passar (conferir a opção no painel).
-- [ ] Mudança de casa: banco do PC → Neon (cópia completa), arquivos → depósito (`subir_arquivos`).
-- [ ] `DATA_KEY` = a mesma chave do PC (no PC, sem DATA_KEY, ela vem da SECRET_KEY do PC). Se não
+- [x] Neon: projeto `engram` (aws-us-east-1, Postgres 18), bucket privado `engram-arquivos` e credencial — 20/11/2026.
+      Segredos no PC em `backend/neon.env` (ignorado pelo git); `testar_nuvem.bat` confere banco e depósito.
+- [x] Render: serviço `engram` (Docker, Virgínia, Free), **https://engram-7w8o.onrender.com**, Health Check
+      `/api/health`, Auto-Deploy **After CI Checks Pass** — 20/11/2026. Variáveis coladas de `backend/render.env`
+      (no PC, ignorado pelo git; SECRET_KEY nova, DATA_KEY = SECRET_KEY antiga do PC).
+- [x] Mudança de casa com `mudar_para_nuvem.bat` — 20/11/2026: 33 tabelas e 2389 linhas iguais; 211 arquivos (52,3 MB).
+      **Não rodar de novo**: agora a nuvem é a casa oficial e o script apaga o banco da nuvem.
+- [x] `DATA_KEY` = a mesma chave do PC (no PC, sem DATA_KEY, ela vem da SECRET_KEY do PC). Se não
       bater, o código do app autenticador não confere: entrar com um código de reserva e ligar as
       duas etapas de novo.
-- [ ] UptimeRobot: monitor HTTP em `https://<serviço>.onrender.com/api/health`, a cada 5 min.
-- [ ] Teste no celular e no computador. O PC vira só a "oficina" (testes); a nuvem é a casa oficial.
+- [x] UptimeRobot: monitor "Engram" em `https://engram-7w8o.onrender.com/api/health`, a cada 5 min (o plano grátis
+      só checa com HEAD; o `/api/health` aceita HEAD e GET).
+- [x] Teste: login, matérias, cartões e arquivos funcionando no site — 20/11/2026.
+- [ ] Teste no celular (instalar pelo navegador). O PC vira só a "oficina" (testes); a nuvem é a casa oficial.
       Não apagar nada do PC nos primeiros dias.
 - [ ] Rodar com 1 processo só (o limite de tentativas fica na memória do processo; já no Dockerfile).
 
 Depois:
 - [ ] Domínio do Engram (GitHub Student Developer Pack → Name.com) + HTTPS; trocar `APP_URL` e `CORS_ORIGINS`.
 - [ ] Brevo: autenticar o domínio (SPF, DKIM, DMARC) e trocar `EMAIL_FROM` para `contato@<dominio>`.
+- [ ] **Trocar segredos que apareceram no chat** (20/11): senha do banco do Neon (Roles → Reset password), chave do
+      depósito (revogar e criar outra) — atualizar `neon.env`, `render.env` e o Render.
 - [ ] Brevo: **trocar a chave de API** (a atual apareceu no chat em 16/11). Nova chave:
       acesso Restrito, só "E-mails transacionais = Todos".
 - [ ] Brevo: religar o bloqueio de IP das chaves de API com os IPs de saída do Render (conferir no painel).
