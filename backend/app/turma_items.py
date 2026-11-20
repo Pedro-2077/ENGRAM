@@ -13,8 +13,8 @@ from urllib.parse import quote, urljoin, urlparse
 
 import httpx
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
-from jose import JWTError, jwt
+import jwt
+from jwt import PyJWTError as JWTError
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
 from sqlalchemy import func, select
@@ -26,7 +26,8 @@ from .db import get_db
 from .media import TYPES as MEDIA_TYPES, sniff
 from .models import Materia, Source, Turma, TurmaItem, TurmaMember, TurmaPost, TurmaSubmission, TurmaTopic, User
 from .security import ALGO, current_user
-from .turmas import FILES, LEAD, MAX_POST, _aware, _drop_items, _drop_subs, _item_brief, _limit, _turma, _who
+from . import storage
+from .turmas import fdel, fkey, LEAD, MAX_POST, _aware, _drop_items, _drop_subs, _item_brief, _limit, _turma, _who
 
 router = APIRouter(prefix="/api/turmas")
 
@@ -216,13 +217,12 @@ async def enviar_arquivo(tid: int, file: UploadFile = File(...), message: str = 
         raise HTTPException(422, "Esse arquivo está vazio.")
     name = re.sub(r"[\\/\x00-\x1f]", "", (file.filename or "arquivo").split("/")[-1].split("\\")[-1]).strip() or "arquivo"
     kind, ext, _mime = _check_file(name, data)
-    FILES.mkdir(parents=True, exist_ok=True)
     stored = secrets.token_hex(16) + "." + ext
-    (FILES / stored).write_bytes(data)
+    storage.store.put(fkey(stored), data, _mime)
     try:
         it = _new_item(db, t, user, kind, name, f"{LABEL[kind]} · {_fmt_size(len(data))}", {"stored": stored, "name": name, "ext": ext, "size": len(data)}, message, topic)
     except Exception:
-        (FILES / stored).unlink(missing_ok=True)
+        fdel(stored)
         raise
     return _item_out(db, it, user.id)
 
@@ -256,16 +256,17 @@ def arquivo(token: str, db: Session = Depends(get_db)):
         n = int(claims.get("n", -1))
         d = fl[n] if 0 <= n < len(fl) else {}
     stored = d.get("stored", "")
-    p = FILES / stored if re.fullmatch(r"[0-9a-f]{32}\.[a-z0-9]{2,5}", stored) else None
-    if not it or not p or not p.exists():
+    if not it or not re.fullmatch(r"[0-9a-f]{32}\.[a-z0-9]{2,5}", stored):
         raise HTTPException(404, "Arquivo não encontrado.")
     mime = EXT.get(d.get("ext", ""), (None, "application/octet-stream"))[1]
     if d.get("ext") in MEDIA_TYPES:
         mime = MEDIA_TYPES[d["ext"]][1]
     kind_ = EXT.get(d.get("ext", ""), ("pdf", ""))[0]
     disp = "inline" if (kind_ if claims.get("t") == "ts" else it.type) in INLINE else "attachment"
-    return FileResponse(p, media_type=mime, content_disposition_type=disp, filename=d.get("name") or "arquivo",
-                        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=300"})
+    r = storage.store.response(fkey(stored), mime, cache="private, max-age=300", filename=d.get("name") or "arquivo", disposition=disp)
+    if r is None:
+        raise HTTPException(404, "Arquivo não encontrado.")
+    return r
 
 
 # ---------- link ----------
@@ -369,11 +370,11 @@ def estudar(tid: int, iid: int, body: StudyIn | None = Body(default=None), user:
         raise HTTPException(400, "Só PDF vira fonte de estudo.")
     body = body or StudyIn()
     d = json.loads(it.data_json or "{}")
-    p = FILES / d.get("stored", "x")
-    if not p.exists():
+    raw = storage.store.get(fkey(d.get("stored", "x")))
+    if not raw:
         raise HTTPException(404, "O arquivo desse material não está mais no servidor.")
     try:
-        text = "\n\n".join((pg.extract_text() or "") for pg in PdfReader(io.BytesIO(p.read_bytes())).pages)
+        text = "\n\n".join((pg.extract_text() or "") for pg in PdfReader(io.BytesIO(raw)).pages)
     except Exception:
         raise HTTPException(400, "Não consegui ler esse PDF.")
     text = text.replace("\x00", "").strip()
@@ -521,7 +522,6 @@ async def entregar(tid: int, iid: int, text: str = Form(""), files: list[UploadF
     _limit("upload", user.id, 20, 600)
     saved: list[dict] = []
     try:
-        FILES.mkdir(parents=True, exist_ok=True)
         for f in files:
             data = await f.read(MAX_FILE + 1)
             if len(data) > MAX_FILE:
@@ -531,13 +531,13 @@ async def entregar(tid: int, iid: int, text: str = Form(""), files: list[UploadF
             name = re.sub(r"[\\/\x00-\x1f]", "", (f.filename or "arquivo").split("/")[-1].split("\\")[-1]).strip() or "arquivo"
             _kind, ext, _mime = _check_file(name, data)
             stored = secrets.token_hex(16) + "." + ext
-            (FILES / stored).write_bytes(data)
+            storage.store.put(fkey(stored), data, _mime)
             saved.append({"stored": stored, "name": name, "ext": ext, "size": len(data)})
         db.add(TurmaSubmission(item_id=iid, user_id=user.id, text=text, files_json=json.dumps(saved)))
         db.commit()
     except Exception:
         for f in saved:
-            (FILES / f["stored"]).unlink(missing_ok=True)
+            fdel(f["stored"])
         db.rollback()
         raise
     return _sub_out(it, db.get(TurmaSubmission, (iid, user.id)))

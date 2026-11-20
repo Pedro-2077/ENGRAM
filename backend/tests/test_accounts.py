@@ -381,3 +381,26 @@ def test_segredo_das_duas_etapas_fica_embaralhado(client):
         db.refresh(u)
         assert u.tfa_secret.startswith("f1:") and secretbox.open_(u.tfa_secret) == st["secret"]
     assert secretbox.open_("f1:lixo") == ""
+
+
+def test_modo_producao_exige_todas_as_pecas(monkeypatch):
+    from app import config
+    from app.config import settings
+    monkeypatch.setattr(settings, "app_env", "production")
+    falta = config.production_problems()
+    assert any(f.startswith("DATA_KEY") for f in falta)
+    assert any(f.startswith("APP_URL") for f in falta)
+    try:
+        config._ensure_secret()
+        assert False, "devia recusar ligar"
+    except RuntimeError as e:
+        assert "Modo produção" in str(e)
+    for k, v in {"secret_key": "s" * 40, "data_key": "d" * 40, "brevo_api_key": "x", "email_from": "a@b.com",
+                 "database_url": "postgresql+psycopg://u:p@ep-x.neon.tech/db", "app_url": "https://engram.app",
+                 "proxy_hops": 1, "ai_provider": "gemini", "storage": "s3", "s3_endpoint": "https://s3.exemplo",
+                 "s3_bucket": "engram", "s3_access_key_id": "k", "s3_secret_access_key": "s"}.items():
+        monkeypatch.setattr(settings, k, v)
+    assert config.production_problems() == []
+    config._ensure_secret()  # liga sem erro
+    monkeypatch.setattr(settings, "app_env", "local")
+    assert config.is_production() is False

@@ -1,14 +1,12 @@
-"""Imagens e áudios dos cartões. O arquivo fica em backend/media e é servido por um id impossível de adivinhar
+"""Imagens e áudios dos cartões. O arquivo fica no depósito (storage.py: pasta no PC, nuvem no servidor) e é servido por um id impossível de adivinhar
 mais uma assinatura que vence (o link só chega ao dono, junto com os cartões dele, e para de valer em 1 a 2 dias)."""
 import hashlib
 import hmac
 import json
 import secrets
 import time
-from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -16,9 +14,18 @@ from .config import settings
 from .db import get_db
 from .models import Flashcard, Media, User
 from .security import current_user
+from . import storage
 
 router = APIRouter(prefix="/api")
-DIR = Path(settings.media_dir) if settings.media_dir else Path(__file__).resolve().parents[1] / "media"
+
+
+def key(m) -> str:
+    """Etiqueta fixa do arquivo no depósito."""
+    return f"{m.id}.{m.ext}"
+
+
+def save(mid: str, ext: str, data: bytes) -> None:
+    storage.store.put(f"{mid}.{ext}", data, TYPES[ext][1])
 MAX = {"img": 5 * 1024 * 1024, "aud": 10 * 1024 * 1024}
 TYPES = {
     "png": ("img", "image/png"), "jpg": ("img", "image/jpeg"), "gif": ("img", "image/gif"), "webp": ("img", "image/webp"),
@@ -80,22 +87,28 @@ async def upload(kind: str = Form(...), file: UploadFile = File(...), db: Sessio
     ext = sniff(data[:64])
     if not ext or TYPES[ext][0] != kind:
         raise HTTPException(415, "Use PNG, JPG, GIF ou WEBP." if kind == "img" else "Use MP3, M4A, WAV, OGG ou WEBM.")
-    DIR.mkdir(exist_ok=True)
     mid = secrets.token_hex(16)
-    (DIR / f"{mid}.{ext}").write_bytes(data)
+    save(mid, ext, data)
     db.add(Media(id=mid, user_id=user.id, kind=kind, ext=ext, size=len(data)))
     db.commit()
     return {"id": mid, "url": url(mid), "kind": kind}
 
 
 @router.get("/media/{mid}")
-def get_media(mid: str, k: str = Query(""), db: Session = Depends(get_db)):
+def get_media(mid: str, k: str = Query(""), via: str = Query(""), db: Session = Depends(get_db)):
+    """via=app: o próprio servidor entrega os bytes (para quando o app lê o arquivo por código, ex.: marcar
+    palavras no áudio; ir direto ao depósito, outro endereço, o navegador bloquearia). Sem via: ticket para o depósito."""
     ok = len(mid) == 32 and mid.isalnum() and _ok(mid, k)
     m = db.get(Media, mid) if ok else None
-    p = DIR / f"{mid}.{m.ext}" if m else None
-    if not m or not p or not p.exists():
+    if m and via == "app":
+        data = storage.store.get(key(m))
+        if data is None:
+            raise HTTPException(404, "Arquivo não encontrado.")
+        return Response(data, media_type=TYPES[m.ext][1], headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"})
+    r = storage.store.response(key(m), TYPES[m.ext][1], cache="private, max-age=172800") if m else None
+    if r is None:
         raise HTTPException(404, "Arquivo não encontrado.")
-    return FileResponse(p, media_type=TYPES[m.ext][1], headers={"Cache-Control": "private, max-age=172800", "X-Content-Type-Options": "nosniff"})
+    return r
 
 
 def check(db: Session, user: User, media: dict) -> dict:
@@ -128,10 +141,7 @@ def drop_unused(db: Session, ids: set[str]) -> None:
     for mid in ids - used:
         m = db.get(Media, mid)
         if m:
-            try:
-                (DIR / f"{m.id}.{m.ext}").unlink(missing_ok=True)
-            except OSError:
-                pass
+            storage.store.delete(key(m))
             db.delete(m)
     db.commit()
 
@@ -140,7 +150,4 @@ def drop_user(db: Session, uid: int) -> None:
     from .turmas import drop_user_turmas
     drop_user_turmas(db, uid)
     for m in db.scalars(select(Media).where(Media.user_id == uid)).all():
-        try:
-            (DIR / f"{m.id}.{m.ext}").unlink(missing_ok=True)
-        except OSError:
-            pass
+        storage.store.delete(key(m))

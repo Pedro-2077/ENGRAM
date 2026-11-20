@@ -738,9 +738,8 @@ async def audio_create(file: UploadFile = File(...), name: str = Form(""), colle
     ext = media_mod.sniff(data[:64])
     if not ext or media_mod.TYPES[ext][0] != "aud":
         raise HTTPException(415, "Use um áudio MP3, M4A, WAV, OGG ou WEBM.")
-    media_mod.DIR.mkdir(exist_ok=True)
     mid = media_mod.secrets.token_hex(16)
-    (media_mod.DIR / f"{mid}.{ext}").write_bytes(data)
+    media_mod.save(mid, ext, data)
     db.add(media_mod.Media(id=mid, user_id=user.id, kind="aud", ext=ext, size=len(data)))
     db.flush()
     base = re.sub(r"\.[A-Za-z0-9]{2,4}$", "", file.filename or "").replace("_", " ").strip()
@@ -1293,15 +1292,15 @@ def sentence_align_ai(sid: int, db: Session = Depends(get_db), user: User = Depe
     from .models import Media
     s, _ = _own_sentence(db, user, sid)
     m = db.get(Media, s.aud) if s.aud else None
-    path = media_mod.DIR / f"{m.id}.{m.ext}" if m else None
-    if not m or not path.exists():
+    audio = media_mod.storage.store.get(media_mod.key(m)) if m else None
+    if not audio:
         raise HTTPException(400, "A frase não tem áudio seu para marcar.")
     ew = s.en.split()
     if settings.ai_provider == "mock":
         raw = [round(0.1 + k * 0.3, 2) for k in range(len(ew))]
     else:
         try:
-            raw = ai.align_audio(path.read_bytes(), media_mod.TYPES[m.ext][1], ew)
+            raw = ai.align_audio(audio, media_mod.TYPES[m.ext][1], ew)
         except ai.AIError as e:
             raise ai_http(e)
     times = clean_times(raw, len(ew))

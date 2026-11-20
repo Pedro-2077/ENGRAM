@@ -4,7 +4,8 @@ const FRAME = 0.01; // 10 ms
 type Ctx = typeof AudioContext;
 
 export async function autoAlign(url: string, words: string[]): Promise<{ times: number[]; dur: number }> {
-  const buf = await (await fetch(url)).arrayBuffer();
+  // via=app: o servidor entrega os bytes (o depósito fica em outro endereço e o navegador bloquearia a leitura)
+  const buf = await (await fetch(url + (url.includes("?") ? "&" : "?") + "via=app")).arrayBuffer();
   const C: Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: Ctx }).webkitAudioContext;
   const ctx = new C();
   let audio: AudioBuffer;

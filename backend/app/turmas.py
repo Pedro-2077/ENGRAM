@@ -6,7 +6,6 @@ import secrets
 import time
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -14,7 +13,6 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from . import profiles
-from .config import settings
 from .db import get_db
 from .models import Friendship, Turma, TurmaComment, TurmaItem, TurmaMember, TurmaPost, TurmaSubmission, TurmaTopic, User
 from .security import current_user
@@ -28,7 +26,17 @@ MAX_MEMBERS = 200
 MAX_OWNED = 20
 MAX_INVITE_AT_ONCE = 50
 LEAD = ("dono", "lider")
-FILES = (Path(settings.media_dir) if settings.media_dir else Path(__file__).resolve().parents[1] / "media") / "turmas"  # arquivos dos materiais (fora do banco)
+
+
+def fkey(stored: str) -> str:
+    """Etiqueta fixa de um material/entrega no depósito (storage.py)."""
+    return "turmas/" + stored
+
+
+def fdel(stored: str | None) -> None:
+    if stored:
+        from . import storage
+        storage.store.delete(fkey(stored))
 
 
 def _aware(d: datetime | None) -> datetime | None:
@@ -530,10 +538,7 @@ def _drop_subs(db: Session, cond) -> None:
     """Apaga entregas que casam com a condição, junto com os arquivos delas."""
     for sub in db.scalars(select(TurmaSubmission).where(cond)).all():
         for f in json.loads(sub.files_json or "[]"):
-            try:
-                (FILES / f.get("stored", "x")).unlink(missing_ok=True)
-            except OSError:
-                pass
+            fdel(f.get("stored"))
         db.delete(sub)
     db.flush()
 
@@ -547,12 +552,7 @@ def _drop_items(db: Session, cond) -> None:
     """Apaga materiais que casam com a condição: o arquivo no disco, o cartão no mural e a linha."""
     items = db.scalars(select(TurmaItem).where(cond)).all()
     for it in items:
-        stored = json.loads(it.data_json or "{}").get("stored")
-        if stored:
-            try:
-                (FILES / stored).unlink(missing_ok=True)
-            except OSError:
-                pass
+        fdel(json.loads(it.data_json or "{}").get("stored"))
     ids = [it.id for it in items]
     if ids:
         _drop_subs(db, TurmaSubmission.item_id.in_(ids))

@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse
 from fastapi import HTTPException
 from fastapi.staticfiles import StaticFiles
 
-from .config import settings
+from .config import settings, is_production
 from .db import Base, engine, migrate, migrate_profiles
 from .accounts import router as accounts_router, purge_expired
 from .emailcheck import require_ok as require_email_ok
@@ -31,7 +31,14 @@ with SessionLocal() as _db:
     review_guard.run_fixes(_db)
     secretbox.seal_old(_db)  # segredos das duas etapas que ainda estavam em texto puro
 
-app = FastAPI(title="Engram")
+# No ar, a documentação automática da API (/docs) fica desligada: não precisa mostrar o mapa da casa
+_prod = is_production()
+app = FastAPI(
+    title="Engram",
+    docs_url=None if _prod else "/docs",
+    redoc_url=None if _prod else "/redoc",
+    openapi_url=None if _prod else "/openapi.json",
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],

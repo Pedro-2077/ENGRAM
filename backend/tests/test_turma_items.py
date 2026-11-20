@@ -33,9 +33,10 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 40
 
 @pytest.fixture()
 def files(tmp_path, monkeypatch):
-    monkeypatch.setattr(tm, "FILES", tmp_path)
-    monkeypatch.setattr(ti, "FILES", tmp_path)
-    return tmp_path
+    from app import storage
+    monkeypatch.setattr(storage, "store", storage.LocalStore(tmp_path))
+    (tmp_path / "turmas").mkdir()
+    return tmp_path / "turmas"
 
 
 def up(client, h, tid, name, data, message=""):
@@ -312,3 +313,25 @@ def test_tarefa_limpeza_ao_sair_remover_e_apagar(client, files):
     client.post(f"/api/turmas/{tid}/members", json={"user_id": c["id"]}, headers=ha)
     it2 = mk_tarefa(client, ha, tid, title="Outra").json()
     assert client.delete(f"/api/turmas/{tid}/items/{it2['id']}", headers=ha).status_code == 200
+
+
+def test_material_no_deposito_na_nuvem(client, monkeypatch):
+    from app import storage
+    from tests.test_cards_media import _FakeS3
+    fake = _FakeS3()
+    monkeypatch.setattr(storage, "store", storage.S3Store(fake, "engram"))
+    (ha, a), (hb, b), _ = three(client)
+    tid = mk(client, ha, invite=[b["id"]])["id"]
+    it = up(client, ha, tid, "Aula 6 - Normalização.pdf", PDF).json()
+    [key] = fake.objs
+    assert key.startswith("turmas/") and fake.objs[key] == (PDF, "application/pdf")
+    u = client.get(f"/api/turmas/{tid}/items/{it['id']}/open", headers=hb).json()
+    r = client.get(u["url"], follow_redirects=False)
+    assert r.status_code == 302 and "deposito.exemplo" in r.headers["location"]
+    p = fake.signed[-1]
+    assert p["Key"] == key and p["ResponseContentDisposition"].startswith("inline;") and "Normaliza%C3%A7%C3%A3o" in p["ResponseContentDisposition"]
+    # estudar o PDF lê do depósito
+    assert client.post(f"/api/turmas/{tid}/items/{it['id']}/study", headers=hb).status_code == 200
+    # tirar o material apaga do depósito
+    assert client.delete(f"/api/turmas/{tid}/items/{it['id']}", headers=ha).status_code in (200, 204)
+    assert fake.objs == {}

@@ -72,3 +72,69 @@ def test_media_precisa_do_link_assinado(client, auth, monkeypatch):
     monkeypatch.setattr(media.time, "time", lambda: hoje + 3 * media.DAY)
     assert client.get(img["url"]).status_code == 404  # link velho venceu
     assert client.get(media.url(img["id"])).status_code == 200  # link novo abre
+
+
+class _FakeS3:
+    """Depósito de mentira com a mesma conversa do boto3 (put/get/head/delete e link assinado)."""
+
+    def __init__(self):
+        self.objs: dict[str, tuple[bytes, str]] = {}
+        self.signed: list[dict] = []
+
+    def put_object(self, Bucket, Key, Body, ContentType):
+        self.objs[Key] = (Body, ContentType)
+
+    def get_object(self, Bucket, Key):
+        return {"Body": io.BytesIO(self.objs[Key][0])}
+
+    def head_object(self, Bucket, Key):
+        self.objs[Key]
+
+    def delete_object(self, Bucket, Key):
+        self.objs.pop(Key, None)
+
+    def generate_presigned_url(self, op, Params, ExpiresIn):
+        self.signed.append(Params)
+        return f"https://deposito.exemplo/{Params['Bucket']}/{Params['Key']}?X-Amz-Signature=abc"
+
+
+def test_media_no_deposito_na_nuvem(client, auth, monkeypatch):
+    from app import storage
+    fake = _FakeS3()
+    monkeypatch.setattr(storage, "store", storage.S3Store(fake, "engram"))
+    img = client.post("/api/media", data={"kind": "img"}, files={"file": ("a.png", io.BytesIO(PNG), "image/png")}, headers=auth).json()
+    key = img["id"] + ".png"
+    assert fake.objs[key] == (PNG, "image/png")  # foi para o depósito, com a etiqueta fixa
+    r = client.get(img["url"], follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"].startswith("https://deposito.exemplo/engram/" + key)
+    assert fake.signed[-1]["ResponseContentType"] == "image/png"
+    assert client.get("/api/media/" + img["id"], follow_redirects=False).status_code == 404  # sem assinatura, sem ticket
+
+
+def test_mudanca_dos_arquivos_para_o_deposito(tmp_path, monkeypatch, capsys):
+    from app import storage, subir_arquivos
+    from app.config import settings
+    (tmp_path / "turmas").mkdir()
+    (tmp_path / "a1.png").write_bytes(PNG)
+    (tmp_path / "turmas" / "b2.pdf").write_bytes(b"%PDF-1.4")
+    fake = _FakeS3()
+    fake.objs["a1.png"] = (PNG, "image/png")  # já estava lá: pula
+    monkeypatch.setattr(storage, "ROOT", tmp_path)
+    monkeypatch.setattr(storage, "_make", lambda: storage.S3Store(fake, "engram"))
+    for k in ("s3_endpoint", "s3_bucket", "s3_access_key_id", "s3_secret_access_key"):
+        monkeypatch.setattr(settings, k, "x")
+    monkeypatch.setattr(settings, "storage", "local")
+    assert subir_arquivos.main([]) == 0 and "turmas/b2.pdf" not in fake.objs  # sem --enviar só conta
+    assert subir_arquivos.main(["--enviar"]) == 0
+    assert fake.objs["turmas/b2.pdf"] == (b"%PDF-1.4", "application/pdf")
+    assert "1 enviados" in capsys.readouterr().out
+
+
+def test_media_via_app_entrega_os_bytes(client, auth, monkeypatch):
+    from app import storage
+    fake = _FakeS3()
+    monkeypatch.setattr(storage, "store", storage.S3Store(fake, "engram"))
+    img = client.post("/api/media", data={"kind": "img"}, files={"file": ("a.png", io.BytesIO(PNG), "image/png")}, headers=auth).json()
+    r = client.get(img["url"] + "&via=app", follow_redirects=False)
+    assert r.status_code == 200 and r.content == PNG
+    assert client.get("/api/media/" + img["id"] + "?via=app").status_code == 404  # sem assinatura continua fechado

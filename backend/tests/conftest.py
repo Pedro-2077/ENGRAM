@@ -4,7 +4,9 @@ if os.path.exists("test.db"):
     os.remove("test.db")
 os.environ.setdefault("DATABASE_URL", "sqlite:///./test.db")
 os.environ["AI_PROVIDER"] = "mock"
-os.environ["SECRET_KEY"] = "test"
+os.environ["SECRET_KEY"] = "chave-so-dos-testes-" + "x" * 32
+os.environ["APP_ENV"] = "local"  # testes sempre no modo do PC, mesmo que a máquina tenha outra coisa configurada
+os.environ["STORAGE"] = "local"
 
 import pytest
 from fastapi.testclient import TestClient
