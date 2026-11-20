@@ -163,6 +163,14 @@ Peças técnicas:
 3. [ ] **Editar offline** (cartões, questões, frases), com a regra de conflito.
 4. [ ] **"Baixar para usar offline"** para áudios e PDFs.
 
+## Depois do offline: site de abertura (combinado em 20/11/2026)
+- [ ] One page de abertura (base: "Abertura (scroll)" do canvas) como primeira página para quem **não está logado**,
+      com "Entrar" no topo (login por ali mesmo) e botões **Instalar no celular** / **Instalar no computador**.
+- [ ] Botões inteligentes: Chrome/Edge (PC) e Android instalam com um clique (beforeinstallprompt);
+      iPhone mostra o guia Compartilhar → Adicionar à Tela de Início; outros navegadores, passo a passo.
+- [ ] Quem abre o app já instalado vai direto para o Engram, sem a abertura.
+- [ ] Opcional depois: .exe (Tauri/Electron; sem certificado pago o Windows avisa) e APK/Play Store.
+
 ## Atualizações (vale para tudo acima)
 Mockup aprovado → implementação → teste no PC (iniciar.bat) → push no GitHub → o servidor
 atualiza sozinho → web, computador e celular recebem a versão nova na próxima vez que abrem.
