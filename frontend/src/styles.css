@@ -1235,3 +1235,28 @@ body.has-ap .main{padding-bottom:120px}
 @media (max-width:860px){.netpop,.netpop.rail{top:60px;bottom:auto;right:12px;left:12px;width:auto}.nettoast{bottom:96px}}
 .offn{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:12px;border:1px solid color-mix(in srgb,var(--wn) 38%,transparent);background:color-mix(in srgb,var(--wn) 8%,var(--s1));font-size:13.5px;line-height:1.4}
 .offn svg{color:var(--wn);flex:0 0 auto;margin-top:1px}.offn b{display:block;color:var(--wn);margin-bottom:2px}.offn span{color:var(--tx)}
+
+/* ---------- offline fase 2: número de revisões esperando, balão de "preparando/pronto", faltou salvar, Usar sem internet ---------- */
+.netic{position:relative}
+.netbdg{position:absolute;top:3px;right:3px;min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:var(--wn);color:#1a1300;font-size:10px;font-weight:700;line-height:16px;text-align:center;font-family:var(--fm)}
+.nav.netic .netbdg{top:4px;left:28px;right:auto}
+.netic.st-prep{color:var(--mu)!important}
+.netic.st-falta,.netic.st-falta .lb{color:var(--wn)!important}
+.netpop li.u svg{color:var(--wn)}
+.netpop h3.wn{color:var(--wn)}
+.nettip{position:fixed;left:264px;bottom:128px;z-index:300;padding:8px 12px;border-radius:10px;background:var(--s2);border:1px solid var(--bd);box-shadow:0 10px 28px rgba(0,0,0,.45);font-size:13px;font-weight:600;white-space:nowrap;min-width:220px}
+.nettip.rail{left:84px}
+.nettip.ok{color:var(--ok)}.nettip small{display:block;font-weight:500;color:var(--mu);font-size:12px;margin-top:2px}
+.nettip .bar{display:block;height:4px;border-radius:99px;background:var(--bd);margin-top:6px;overflow:hidden}.nettip .bar i{display:block;height:100%;background:var(--act);border-radius:99px;transition:width .3s}
+@media (max-width:860px){.nettip,.nettip.rail{left:auto;right:64px;bottom:auto;top:62px}}
+.ia-bdg.okg{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.ia-bdg.wn{background:color-mix(in srgb,var(--wn) 16%,transparent);color:var(--wn)}
+.offst{display:flex;align-items:center;gap:14px;padding:16px;border-radius:16px;border:1px solid var(--bd);background:var(--s1)}
+.offst .ib{width:44px;height:44px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;color:var(--mu);background:var(--s2)}
+.offst.ok .ib{color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,transparent)}
+.offst.wn .ib{color:var(--wn);background:color-mix(in srgb,var(--wn) 12%,transparent)}
+.offst .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.offst .tx b{font-size:15px}.offst.ok .tx b{color:var(--ok)}.offst.wn .tx b{color:var(--wn)}.offst .tx span{font-size:13px;color:var(--mu)}
+.offst .btn2{min-height:40px;font-size:13.5px;flex:0 0 auto}
+@media (max-width:600px){.offst{flex-wrap:wrap}.offst .btn2{width:100%}}
+.offrow{cursor:default!important}.offrow .pqlt span{color:var(--mu)}
+.offrow .ck{color:var(--ok);display:inline-flex}.offrow .ck.wn{color:var(--wn)}.offrow .ck.mu{color:var(--mu)}

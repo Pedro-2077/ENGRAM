@@ -159,7 +159,13 @@ Peças técnicas:
        (nuvem cortada amarela; girando ao sincronizar; nuvem verde 2 s; vermelha se falhar), caixinha de detalhes,
        recado ao tentar revisar/gravar, aviso na tela de entrar. Arquivos (áudio/PDF) ficam para a fase 4.
        indicador de "sem internet" / "sincronizado às HH:MM".
-2. [ ] **Revisar offline**: cartões do dia e frases do inglês, com a fila sincronizando depois.
+2. [x] **Revisar offline** (20/11/2026, mockup "Offline 2" v2 aprovado): revisões de cartões e frases do inglês
+       sem internet vão para um bloquinho no aparelho (por conta; não é apagado ao sair) e sobem em ordem quando a
+       internet volta, com a hora do aparelho (`at`) e um id (`op`) para o servidor não contar duas vezes
+       (`review_guard.OfflineOp`). Número no ícone com as revisões esperando; cartão revisado não reaparece.
+       **Saber se está tudo salvo:** a sincronização conta o que tentou e o que conseguiu (nuvem girando com
+       "X de Y" ao clicar, verde quando tudo salvo, amarela "Faltou salvar" com o nome do que faltou) e a tela
+       **Configurações › Usar sem internet** mostra a situação, o que está guardado e "Salvar tudo agora".
 3. [ ] **Editar offline** (cartões, questões, frases), com a regra de conflito.
 4. [ ] **"Baixar para usar offline"** para áudios e PDFs.
 

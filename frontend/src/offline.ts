@@ -10,13 +10,14 @@
  */
 import { useEffect, useState } from "react";
 
-export type NetState = "online" | "off" | "sinc" | "ok" | "erro";
+export type NetState = "online" | "off" | "sinc" | "ok" | "erro" | "prep" | "falta";
 
 const CACHE = "engram-dados-v1";
 const UKEY = "engram.uid";
 const SAVED = "engram.salvo";
 const SEEN = "engram.vistos";
 const MAX_SEEN = 400;
+const QKEY = "engram.fila";
 
 let state: NetState = typeof navigator !== "undefined" && navigator.onLine === false ? "off" : "online";
 let savedAt = 0;
@@ -28,6 +29,7 @@ function set(s: NetState) { if (state !== s) { state = s; emit(); } }
 export function netState() { return state; }
 export function lastSaved() { return savedAt; }
 export const isOffline = () => state === "off" || state === "erro";
+export const TUTOR_NEEDS_NET = { title: "O Tutor precisa de internet", text: "Continue revisando: quando a internet voltar, é só tocar em \"Tirar dúvida no Tutor\"." };
 
 /** Estado da conexão para as telas. */
 export function useNet(): { state: NetState; savedAt: number } {
@@ -62,7 +64,9 @@ function uid(): string { try { return localStorage.getItem(UKEY) || ""; } catch 
 
 /** Ao sair da conta, o caderno do aparelho é apagado (os dados continuam na nuvem). */
 export async function forgetDevice() {
-  try { localStorage.removeItem(UKEY); localStorage.removeItem(SAVED); localStorage.removeItem(SEEN); } catch { /* */ }
+  // o bloquinho de revisões NÃO é apagado: é por conta e sobe quando essa conta entrar de novo
+  try { localStorage.removeItem(UKEY); localStorage.removeItem(SAVED); localStorage.removeItem(SEEN); localStorage.removeItem(SUM); } catch { /* */ }
+  summary = null;
   savedAt = 0;
   try { if ("caches" in window) await caches.delete(CACHE); } catch { /* */ }
 }
@@ -100,28 +104,115 @@ const cacheable = (path: string) => !SKIP.some((r) => r.test(path));
 
 export class OfflineError extends Error {}
 
+/* ---------- bloquinho: revisões feitas sem internet (fase 2) ---------- */
+type Op = { op: string; path: string; body: Record<string, unknown>; kind: "c" | "s"; id: number; at: string };
+const CARD_RE = /^\/cards\/(\d+)\/review$/;
+const SENT_RE = /^\/en\/sentences\/(\d+)\/rate$/;
+
+function qkey() { return QKEY + "." + (uid() || "anon"); }
+function readQ(): Op[] { try { return JSON.parse(localStorage.getItem(qkey()) || "[]"); } catch { return []; } }
+function writeQ(q: Op[]) { try { localStorage.setItem(qkey(), JSON.stringify(q)); } catch { /* */ } emit(); }
+/** Quantas revisões estão esperando para subir. */
+export function pending(): number { return readQ().length; }
+export function usePending(): number { useNet(); return pending(); }
+
+function newOp(): string {
+  try { return crypto.randomUUID(); } catch { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+}
+
+/** Guarda a revisão no bloquinho e responde como o servidor responderia (o suficiente para a tela seguir). */
+function enqueue(path: string, init: RequestInit): Response | null {
+  const mc = CARD_RE.exec(path), ms = SENT_RE.exec(path);
+  if (!mc && !ms) return null;
+  let body: Record<string, unknown> = {};
+  try { body = JSON.parse(String(init.body || "{}")); } catch { /* */ }
+  const rating = Number(body.rating);
+  const at = new Date().toISOString();
+  const op: Op = { op: newOp(), path, body: { ...body, at }, kind: mc ? "c" : "s", id: Number((mc || ms)![1]), at };
+  writeQ([...readQ(), op]);
+  const due = new Date(Date.now() + (rating === 0 ? 10 * 60000 : 86400000)).toISOString();
+  const fake = mc
+    ? { id: op.id, due }
+    : { sid: op.id, last: rating, back: "", intervals: { "0": "10 min", "1": "1 d", "2": "1 d", "3": "3 d" } };
+  return new Response(JSON.stringify(fake), { status: 200, headers: { "content-type": "application/json" } });
+}
+
+/** O que veio do caderno, ajustado ao bloquinho: cartão já revisado sem internet não aparece de novo. */
+async function adjust(path: string, res: Response): Promise<Response> {
+  const q = readQ();
+  if (!q.length) return res;
+  const cards = new Set(q.filter((o) => o.kind === "c").map((o) => o.id));
+  const sents = new Set(q.filter((o) => o.kind === "s").map((o) => o.id));
+  let j: unknown;
+  try { j = await res.clone().json(); } catch { return res; }
+  let out: unknown = j;
+  if (/^\/cards\/due/.test(path) && Array.isArray(j)) out = j.filter((c: { id: number }) => !cards.has(c.id));
+  else if (/^\/en\/review\?/.test(path) && j && typeof j === "object" && Array.isArray((j as { items?: unknown[] }).items)) {
+    const o = j as { items: { sentence: { id: number } }[] };
+    out = { ...o, items: o.items.filter((x) => !sents.has(x.sentence.id)) };
+  } else if (path === "/today" && j && typeof j === "object") {
+    const t = j as { mat_due: number; done_mat: number; en: { sentences_due: number }; done_en: number };
+    out = { ...t, mat_due: Math.max(0, t.mat_due - cards.size), done_mat: t.done_mat + cards.size,
+      en: { ...t.en, sentences_due: Math.max(0, t.en.sentences_due - sents.size) }, done_en: t.done_en + sents.size };
+  } else if (path === "/stats" && j && typeof j === "object") {
+    const t = j as { due_now: number; reviewed_today: number };
+    out = { ...t, due_now: Math.max(0, t.due_now - cards.size), reviewed_today: t.reviewed_today + cards.size };
+  } else if (path === "/en/review/count" && j && typeof j === "object") {
+    const t = j as { due: number };
+    out = { ...t, due: Math.max(0, t.due - sents.size) };
+  } else return res;
+  return new Response(JSON.stringify(out), { status: 200, headers: { "content-type": "application/json" } });
+}
+
+/** Sobe o bloquinho, na ordem em que as revisões foram feitas. Devolve false se a internet caiu no meio. */
+async function flush(): Promise<boolean> {
+  let q = readQ();
+  while (q.length) {
+    const o = q[0];
+    let r: Response;
+    try {
+      const h = authHeaders(); h.set("Content-Type", "application/json");
+      r = await fetch("/api" + o.path, { method: "POST", headers: h, body: JSON.stringify({ ...o.body, op: o.op }) });
+    } catch { return false; }
+    if (r.status >= 500 || r.status === 401) return false; // tenta de novo depois, nada se perde
+    q = readQ().filter((x) => x.op !== o.op); // 2xx: subiu; 4xx (cartão apagado etc.): não adianta repetir
+    writeQ(q);
+  }
+  return true;
+}
+
 /**
- * O "fetch" do Engram: igual ao normal com internet; sem internet, leituras vêm do caderno
- * e gravações dão o recado de que precisam de internet.
+ * O "fetch" do Engram: igual ao normal com internet; sem internet, leituras vêm do caderno,
+ * revisões vão para o bloquinho e as outras gravações dão o recado de que precisam de internet.
  */
 export async function netFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const method = (init.method || "GET").toUpperCase();
   const read = method === "GET" && cacheable(path);
+  // com revisões no bloquinho, a nova entra na fila atrás delas (a ordem importa)
+  if (method === "POST" && pending() > 0 && (CARD_RE.test(path) || SENT_RE.test(path))) {
+    const r = enqueue(path, init);
+    if (r) { if (state !== "off") backOnline(); return r; }
+  }
   let res: Response;
   try {
     res = await fetch("/api" + path, init);
   } catch {
     goneOffline();
+    if (read && prog.running) fellBack.add(path); // sincronizando: usou a cópia antiga, então conta como "faltou salvar"
     if (read) {
       const hit = await load(path);
-      if (hit) return hit;
+      if (hit) return adjust(path, hit);
       throw new OfflineError("Sem internet, e isso ainda não estava salvo neste aparelho. Abra com internet uma vez para guardar.");
     }
+    if (method === "POST") { const r = enqueue(path, init); if (r) return r; }
     if (method !== "GET") notify(NEEDS_NET);
     throw new OfflineError(method === "GET" ? "Sem internet." : NEEDS_NET.title + ".");
   }
   if (state === "off" || state === "erro") backOnline();
-  if (read && res.ok && (res.headers.get("content-type") || "").includes("json")) save(path, res.clone());
+  if (read && res.ok && (res.headers.get("content-type") || "").includes("json")) {
+    save(path, res.clone());
+    if (pending() > 0) return adjust(path, res);
+  }
   return res;
 }
 
@@ -130,7 +221,7 @@ let syncing: Promise<void> | null = null;
 let probe = 0;
 
 function goneOffline() {
-  if (state === "sinc") return;
+  if (state === "sinc" || state === "prep") return;
   set("off");
   startProbe();
 }
@@ -151,37 +242,86 @@ async function reachable(): Promise<boolean> {
 
 function backOnline() { if (!syncing) syncNow(); }
 
-let extraLists: () => Promise<unknown> = () => Promise.resolve();
-/** As listas principais (matérias, inglês, turmas…) que o app também guarda ao sincronizar. */
-export function setMainLists(fn: () => Promise<unknown>) { extraLists = fn; }
+/* ---------- contagem do que foi salvo ---------- */
+export type Progress = { done: number; total: number; failed: string[]; running: boolean };
+let prog: Progress = { done: 0, total: 0, failed: [], running: false };
+const fellBack = new Set<string>();
+const names = new Map<string, string>();
+/** Nome que a pessoa entende para um caminho (ex.: "/materias/2" → "Banco de Dados"), para o "Faltou:". */
+export function nameFor(prefix: string, name: string) { names.set(prefix, name); }
+function friendly(path: string): string {
+  for (const [p, n] of names) if (path === p || path.startsWith(p + "/") || path.startsWith(p + "?")) return n;
+  if (/^\/en\//.test(path)) return "Inglês";
+  if (/^\/turmas/.test(path)) return "Turmas";
+  if (/^\/cards/.test(path)) return "Cartões para revisar";
+  if (/^\/notebook/.test(path)) return "Caderno de erros";
+  return "outros itens";
+}
+const SUM = "engram.resumo";
+export type Summary = { counts: Record<string, number>; failed: string[]; nFail?: number; total?: number; at: number };
+let summary: Summary | null = null;
+try { summary = JSON.parse(localStorage.getItem(SUM) || "null"); } catch { /* */ }
+export function useProgress(): Progress { useNet(); return prog; }
+export function useSummary(): Summary | null { useNet(); return summary; }
+
+/** O que o app guarda ao sincronizar: cada chamada é contada (deu certo ou faltou). */
+export type Track = <T>(label: string, p: Promise<T>) => Promise<T | null>;
+let extraLists: (track: Track) => Promise<Record<string, number>> = async () => ({});
+/** As listas principais (matérias, inglês, turmas…) que o app guarda ao sincronizar. */
+export function setMainLists(fn: (track: Track) => Promise<Record<string, number>>) { extraLists = fn; }
+
+const track: Track = async (label, p) => {
+  prog = { ...prog, total: prog.total + 1 }; emit();
+  try { const v = await p; prog = { ...prog, done: prog.done + 1 }; emit(); return v; }
+  catch { prog = { ...prog, done: prog.done + 1, failed: [...prog.failed, label] }; emit(); return null; }
+};
 
 /**
- * Atualiza o caderno: as listas principais e tudo o que já foi lido neste aparelho.
- * Normal (voltou a internet): mostra "sincronizando", depois a nuvem verde por 2 s, e some.
- * quiet (o app abriu com internet): faz o mesmo em segundo plano, sem mostrar nada.
+ * Sincroniza: sobe o bloquinho, guarda as listas principais e atualiza tudo o que já foi lido.
+ * Voltou a internet (normal): mostra o ícone girando, a nuvem verde por 2 s, e some.
+ * Abriu o app com internet (quiet): em segundo plano; o ícone só aparece se demorar (primeira vez
+ * ou muita coisa nova), e fica amarelo se faltar salvar alguma coisa.
  */
 export function syncNow(quiet = false): Promise<void> {
   if (syncing) return syncing;
   if (!quiet) set("sinc");
+  prog = { done: 0, total: 0, failed: [], running: true };
+  fellBack.clear();
+  let shown = !quiet;
+  const showT = quiet ? window.setTimeout(() => { if (prog.running) { shown = true; set("prep"); } }, savedAt ? 1500 : 0) : 0;
   syncing = (async () => {
-    if (!(await reachable())) { set(quiet ? "off" : "erro"); startProbe(); return; }
+    if (!(await reachable())) { window.clearTimeout(showT); prog = { ...prog, running: false }; set(quiet ? "off" : "erro"); startProbe(); return; }
     stopProbe();
     try {
-      await extraLists();
+      if (!(await flush())) throw new Error("bloquinho");
+      const counts = await extraLists(track);
       const paths = seen().slice(0, 150);
       const headers = authHeaders();
       for (let i = 0; i < paths.length; i += 6) {
-        await Promise.all(paths.slice(i, i + 6).map(async (p) => {
-          try { const r = await fetch("/api" + p, { headers }); if (r.ok && (r.headers.get("content-type") || "").includes("json")) await save(p, r); } catch { /* um só que falhe não estraga o resto */ }
-        }));
+        await Promise.all(paths.slice(i, i + 6).map((p) => track(p, (async () => {
+          const r = await fetch("/api" + p, { headers });
+          if (r.status === 404) return; // apagado: não conta como faltando
+          if (!r.ok) throw new Error(String(r.status));
+          if ((r.headers.get("content-type") || "").includes("json")) await save(p, r);
+        })())));
       }
-      markSaved();
-      if (quiet) { if (state !== "online") set("online"); return; }
+      window.clearTimeout(showT);
+      const allFail = [...prog.failed, ...fellBack];
+      const nFail = new Set(allFail).size;
+      const failed = Array.from(new Set(allFail.map((f) => (f.startsWith("/") ? friendly(f) : f)))); // nomes que a pessoa entende
+      prog = { ...prog, failed: allFail };
+      prog = { ...prog, running: false };
+      summary = { counts, failed: nFail ? failed : [], nFail, total: prog.total, at: Date.now() };
+      try { localStorage.setItem(SUM, JSON.stringify(summary)); } catch { /* */ }
+      if (!nFail) markSaved();
+      if (nFail) { set("falta"); return; }
+      if (quiet && !shown) { if (state !== "online") set("online"); return; }
       set("ok");
       window.setTimeout(() => { if (state === "ok") set("online"); }, 2000);
     } catch {
-      if (quiet) return;
-      set("erro");
+      window.clearTimeout(showT);
+      prog = { ...prog, running: false };
+      set(quiet && pending() === 0 ? "off" : "erro");
       startProbe();
     }
   })().finally(() => { syncing = null; });

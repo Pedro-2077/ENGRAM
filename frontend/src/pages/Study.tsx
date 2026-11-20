@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isOffline, notify, TUTOR_NEEDS_NET, useNet } from "../offline";
 import { api, Card, Stats } from "../api";
 import { go } from "../router";
 import { Ico, IC, plural } from "../components";
@@ -34,6 +35,7 @@ export function Ring({ left, full }: { left: number; full: number }) {
 }
 
 export function Study({ sourceId, materiaId, deck, only, embedded, onExit }: { sourceId?: number; materiaId?: number; deck?: "en"; only?: "mat"; embedded?: boolean; onExit?: () => void }) {
+  useNet(); // redesenha o "Tirar dúvida no Tutor" quando a internet cai ou volta
   const [queue, setQueue] = useState<Card[] | null>(null);
   const [total, setTotal] = useState(0);
   const [shown, setShown] = useState(false);
@@ -291,7 +293,7 @@ export function Study({ sourceId, materiaId, deck, only, embedded, onExit }: { s
           </div>
           {!embedded && card.mat_id && (
             <div className="row" style={{ justifyContent: "space-between" }}>
-              <button className="lk" onClick={() => go("/materia/" + card.mat_id)}><Ico d={IC.chat} s={16} />Tirar dúvida no Tutor</button>
+              <button className={"lk" + (isOffline() ? " dimx" : "")} onClick={() => (isOffline() ? notify(TUTOR_NEEDS_NET) : go("/materia/" + card.mat_id))}><Ico d={IC.chat} s={16} />Tirar dúvida no Tutor</button>
               <span className="mu" style={{ fontSize: 12 }}>Abre o Tutor de {card.mat_name}. Sua sessão fica salva.</span>
             </div>
           )}

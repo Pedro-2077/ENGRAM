@@ -246,7 +246,9 @@ def review(cid: int, body: schemas.ReviewIn, db: Session = Depends(get_db), user
     if not c or c.user_id != user.id:
         raise HTTPException(404, "Cartão não encontrado.")
     from . import review_guard
-    review_guard.rate(db, "c", c, body.rating)  # clicar de novo no mesmo cartão troca a nota, não soma dias
+    if review_guard.seen_op(db, user.id, body.op):  # o aparelho reenviou uma revisão que já tinha chegado
+        return _card_out(c, _card_title(db, c))
+    review_guard.rate(db, "c", c, body.rating, body.at)  # clicar de novo no mesmo cartão troca a nota, não soma dias
     db.commit()
     return _card_out(c, _card_title(db, c))
 

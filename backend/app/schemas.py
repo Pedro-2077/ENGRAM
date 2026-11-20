@@ -74,6 +74,8 @@ class SourceDetail(SourceOut):
 
 class ReviewIn(BaseModel):
     rating: int = Field(ge=0, le=3)
+    at: datetime | None = None  # feita sem internet: a hora do aparelho (offline.ts)
+    op: str = Field("", max_length=40)  # id da revisão sem internet, para não contar duas vezes
 
 
 class StatsOut(BaseModel):

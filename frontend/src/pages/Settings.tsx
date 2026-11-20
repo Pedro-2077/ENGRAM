@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { SemInternet, useOfflineBadge } from "../profile/SemInternet";
+const CLOUDI = "M7 18.5h10.5a4.25 4.25 0 0 0 .2-8.5h-.6A6 6 0 0 0 5.6 11.2 3.7 3.7 0 0 0 7 18.5z";
 import { AiCfg, Prov, api } from "../api";
 import { go } from "../router";
 import { Ico, IC } from "../components";
@@ -39,6 +41,7 @@ function Hub({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t: Theme)
   const [cfg, setCfg] = useState<AiCfg | null>(null);
   const [err, setErr] = useState(false);
   const [info, setInfo] = useState(false);
+  const ob = useOfflineBadge();
   const load = async () => {
     setErr(false); setCfg(null);
     try { setCfg(await api.aiCfg()); } catch { setErr(true); }
@@ -97,6 +100,11 @@ function Hub({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t: Theme)
             <Ico d={IC.chR} s={18} />
           </button>
         )}
+        <button className="ia-hc" onClick={() => go("/config/offline")}>
+          <span className="ib"><Ico d={CLOUDI} s={22} /></span>
+          <div className="tx"><b>Usar sem internet</b><span><span className={"ia-bdg " + ob.cls}>{ob.t}</span>{ob.s}</span></div>
+          <Ico d={IC.chR} s={18} />
+        </button>
       </div>
       <section className="panel ap-s" aria-label="Aparência">
         <div><h2>Aparência</h2><p className="mu">Muda na hora, só neste aparelho. Quem entra pela primeira vez começa no Escuro.</p></div>
@@ -125,6 +133,7 @@ export function Settings({ area, onLogout, username, theme, setTheme }: { area?:
   else if (area === "senha") body = <Senha onDone={flash} />;
   else if (area === "duas") body = <DuasEtapas onDone={flash} />;
   else if (area === "dispositivos") body = <Dispositivos onDone={flash} />;
+  else if (area === "offline") body = <SemInternet />;
   else body = <Hub theme={theme} setTheme={setTheme} onLogout={onLogout} />;
   return <>{body}{toast}</>;
 }

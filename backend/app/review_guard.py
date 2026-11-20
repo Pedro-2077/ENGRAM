@@ -54,8 +54,43 @@ def _is_fix(c, u: "SrsUndo | None", now: datetime) -> bool:
     return bool(u and c.last_review and c.due and _aware(c.due) > now and u.rating != 0)
 
 
-def rate(db: Session, kind: str, c, rating: int) -> None:
+class OfflineOp(Base):
+    """Revisões feitas sem internet que já chegaram (para não contar duas vezes se o aparelho reenviar)."""
+    __tablename__ = "offline_ops"
+    op_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+MAX_OFFLINE_DAYS = 30
+
+
+def when(c, at: datetime | None) -> datetime:
+    """Hora em que a revisão aconteceu de verdade. Feita sem internet, ela chega depois com a hora do aparelho:
+    vale essa hora, desde que não seja no futuro, não seja muito antiga e não venha antes da última revisão
+    do cartão (se outro aparelho revisou depois, todas contam, na ordem em que chegaram)."""
     now = datetime.now(timezone.utc)
+    if at is None:
+        return now
+    at = _aware(at)
+    if at > now or (now - at).days > MAX_OFFLINE_DAYS:
+        return now
+    last = _aware(getattr(c, "last_review", None))
+    return max(at, last) if last else at
+
+
+def seen_op(db: Session, uid: int, op: str) -> bool:
+    """True se essa revisão sem internet já tinha chegado antes; senão anota e devolve False."""
+    if not op:
+        return False
+    if db.get(OfflineOp, op[:40]) is not None:
+        return True
+    db.add(OfflineOp(op_id=op[:40], user_id=uid, at=datetime.now(timezone.utc)))
+    return False
+
+
+def rate(db: Session, kind: str, c, rating: int, at: datetime | None = None) -> None:
+    now = when(c, at)
     u = db.get(SrsUndo, (kind, c.id))
     if _is_fix(c, u, now):
         _restore(c, json.loads(u.state_json))  # volta para antes da nota anterior e aplica a nova no lugar

@@ -20,7 +20,7 @@ export type Route =
   | { name: "pesquisar" }
   | { name: "prova" }
   | { name: "caderno" }
-  | { name: "config"; area?: "ia" | "perfil" | "personagem" | "dados" | "seguranca" | "senha" | "duas" | "dispositivos" };
+  | { name: "config"; area?: "ia" | "perfil" | "personagem" | "dados" | "seguranca" | "senha" | "duas" | "dispositivos" | "offline" };
 
 export function parse(hash: string): Route {
   const p = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
@@ -62,6 +62,7 @@ export function parse(hash: string): Route {
   if (p[0] === "caderno") return { name: "caderno" };
   if (p[0] === "config") {
     if (p[1] === "ia") return { name: "config", area: "ia" };
+    if (p[1] === "offline") return { name: "config", area: "offline" };
     if (p[1] === "perfil") return { name: "config", area: p[2] === "personagem" ? "personagem" : p[2] === "dados" ? "dados" : "perfil" };
     if (p[1] === "seguranca") return { name: "config", area: p[2] === "senha" ? "senha" : p[2] === "duas" ? "duas" : p[2] === "dispositivos" ? "dispositivos" : "seguranca" };
     return { name: "config" };

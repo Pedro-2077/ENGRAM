@@ -804,6 +804,8 @@ def audio_delete(aid: int, db: Session = Depends(get_db), user: User = Depends(c
 
 class RateIn(BaseModel):
     rating: int = Field(ge=0, le=3)
+    at: datetime | None = None  # feita sem internet: a hora do aparelho
+    op: str = Field("", max_length=40)  # id da revisão sem internet, para não contar duas vezes
 
 
 @router.get("/texts/{tid}/cards")
@@ -825,9 +827,13 @@ def sentence_rate(sid: int, body: RateIn, db: Session = Depends(get_db), user: U
         db.add(c)
     c.text_id = t.id
     db.flush()  # a frase nova precisa de id para guardar como estava
-    review_guard.rate(db, "s", c, body.rating)  # clicar de novo troca a nota, não soma dias
+    if review_guard.seen_op(db, user.id, body.op):  # o aparelho reenviou uma revisão que já tinha chegado
+        db.commit()
+        return dict(sid=s.id, **_sc_out(c, db.get(review_guard.SrsUndo, ("s", c.id))))
+    at = review_guard.when(c, body.at)
+    review_guard.rate(db, "s", c, body.rating, body.at)  # clicar de novo troca a nota, não soma dias
     c.last_rating = body.rating
-    profiles.touch_day(db, user.id)  # revisar frase também conta na sequência
+    profiles.touch_day(db, user.id, at)  # revisar frase também conta na sequência (no dia em que revisou)
     db.commit()
     return dict(sid=s.id, **_sc_out(c, db.get(review_guard.SrsUndo, ("s", c.id))))
 

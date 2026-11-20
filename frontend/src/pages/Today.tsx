@@ -4,7 +4,6 @@ import { COLORS, Ico, plural } from "../components";
 import { LANG } from "./Ingles";
 import { todayApi, TodayData, TodayTask } from "../todayApi";
 import "./today.css";
-import { isOffline, notify, REVIEW_NEEDS_NET, useNet } from "../offline";
 
 /* ícones */
 const START = "M7 12h10 M13 8l4 4-4 4";
@@ -117,8 +116,6 @@ const FKEY = "engram.hoje.trilha";
 const readF = () => { try { const v = Number(sessionStorage.getItem(FKEY)); return isNaN(v) ? 0 : v; } catch { return 0; } };
 
 export function Today() {
-  const net = useNet();
-  const off = net.state === "off" || net.state === "erro";
   const [d, setD] = useState<TodayData | null>(null);
   const [err, setErr] = useState("");
   const [shownF, setShownF] = useState(readF);
@@ -199,7 +196,7 @@ export function Today() {
   }
 
   const allDone = rem === 0;
-  const study = () => { if (isOffline()) { notify(REVIEW_NEEDS_NET); return; } go(d.mat_due + d.en.words_due > 0 ? "/estudar" : "/ingles/revisar/hoje"); };
+  const study = () => go(d.mat_due + d.en.words_due > 0 ? "/estudar" : "/ingles/revisar/hoje");
   const enGo = () => go(d.en.words_due > 0 ? "/estudar/en" : d.en.sentences_due > 0 ? "/ingles/revisar/hoje" : "/ingles");
   const stages: Stage[] = [
     { key: "ini", icon: START, t: "Início", s: plural(doneN, "feito", "feitos") },
@@ -228,7 +225,7 @@ export function Today() {
         <div className="hj-foot">
           <span className="mu"><b style={{ color: "var(--tx)" }}>{doneN} de {doneN + rem}</b> feitos hoje</span>
           {!allDone
-            ? <button type="button" className={"btn hj-go" + (off ? " dimx" : "")} onClick={study}><span>Estudar agora</span><span className="hj-gn">{rem}</span></button>
+            ? <button type="button" className="btn hj-go" onClick={study}><span>Estudar agora</span><span className="hj-gn">{rem}</span></button>
             : <p className="mu hj-tudo">Você revisou tudo o que venceu hoje.</p>}
         </div>
       </section>
@@ -300,8 +297,6 @@ export function Today() {
 }
 
 function Row({ bg, icon, title, meta, due, btn, open, style }: { bg: string; icon: string; title: string; meta: string; due?: [string, boolean]; btn: [string, () => void] | null; open: () => void; style: CSSProperties }) {
-  const { state } = useNet();
-  const needsNet = (state === "off" || state === "erro") && !!btn && (btn[0] === "Revisar" || btn[0] === "Refazer"); // sem internet, revisar ainda não dá (fase 1)
   return (
     <div className="ex-li hj-li" role="listitem" style={style}>
       <span className="hj-ic" style={{ background: bg }}><Ico d={icon} s={18} /></span>
@@ -310,7 +305,7 @@ function Row({ bg, icon, title, meta, due, btn, open, style }: { bg: string; ico
         <span className="mu ex-meta">{meta}{due && <span className={"hj-due hj-due-m" + (due[1] ? " late" : "")}> · {due[0]}</span>}</span>
       </button>
       {due && <span className={"hj-due" + (due[1] ? " late" : "")}><Ico d={CAL} s={13} />{due[0]}</span>}
-      {btn ? <button type="button" className={"btn2 hj-rb" + (needsNet ? " dimx" : "")} onClick={needsNet ? () => notify(REVIEW_NEEDS_NET) : btn[1]}>{btn[0]}</button> : <span className="hj-okb"><Ico d={CHECK} s={14} />Em dia</span>}
+      {btn ? <button type="button" className="btn2 hj-rb" onClick={btn[1]}>{btn[0]}</button> : <span className="hj-okb"><Ico d={CHECK} s={14} />Em dia</span>}
     </div>
   );
 }

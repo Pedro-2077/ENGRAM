@@ -29,7 +29,7 @@ import { Excluida } from "./profile/Excluida";
 import { clearMe, reloadMe, useMe } from "./profile/me";
 import { ConfirmLink, EmailBar, EmailGate } from "./profile/EmailConfirm";
 import { NetIcon, NetPop, NetToast } from "./NetStatus";
-import { forgetDevice, setMainLists, syncNow } from "./offline";
+import { forgetDevice, nameFor, setMainLists, syncNow } from "./offline";
 import { todayApi } from "./todayApi";
 
 const NAVKEY = "engram.nav";
@@ -114,14 +114,21 @@ export function App() {
   useEffect(() => {
     if (!logged) return;
     // caderno do aparelho: ao sincronizar, guarda também as listas principais e cada matéria por inteiro
-    setMainLists(async () => {
-      const ok = <T,>(p: Promise<T>) => p.catch(() => null);
-      const [mats, , , , , , texts, cols] = await Promise.all([ok(api.materias()), ok(api.me()), ok(api.stats()), ok(todayApi.get()), ok(cardsApi.count()), ok(api.due()),
-        ok(api.enTexts()), ok(api.enCollections()), ok(api.enAudios()), ok(api.enWords()), ok(api.turmas())]);
-      for (const m of mats || []) await Promise.all([ok(api.materia(m.id)), ok(api.study(m.id)), ok(api.materiaCards(m.id)), ok(api.due(undefined, m.id)),
-        ok(api.tutorHistory(m.id)), ok(api.pesquisaHistory(m.id)), ok(call("/notebook?status=pending&materia_id=" + m.id))]);
-      for (const t of texts || []) await Promise.all([ok(api.enText(t.id)), ok(cardsApi.ofText(t.id))]);
-      for (const c of cols || []) await ok(api.enBook(c.id));
+    setMainLists(async (track) => {
+      const [mats, , , , , , texts, cols, , words, turmas] = await Promise.all([track("Matérias", api.materias()), track("Perfil", api.me()), track("Resumo do dia", api.stats()),
+        track("Hoje", todayApi.get()), track("Frases do inglês", cardsApi.count()), track("Cartões para revisar", api.due()),
+        track("Textos do inglês", api.enTexts()), track("Coleções do inglês", api.enCollections()), track("Áudios do inglês", api.enAudios()),
+        track("Palavras do inglês", api.enWords()), track("Turmas", api.turmas())]);
+      for (const m of mats || []) nameFor("/materias/" + m.id, m.name);
+      for (const t of texts || []) nameFor("/en/texts/" + t.id, t.title);
+      for (const c of cols || []) nameFor("/en/collections/" + c.id, c.name);
+      for (const m of mats || []) await Promise.all([track(m.name, api.materia(m.id)), track(m.name, api.study(m.id)), track(m.name, api.materiaCards(m.id)),
+        track(m.name, api.due(undefined, m.id)), track(m.name, api.tutorHistory(m.id)), track(m.name, api.pesquisaHistory(m.id)),
+        track(m.name, call("/notebook?status=pending&materia_id=" + m.id))]);
+      for (const t of texts || []) await Promise.all([track(t.title, api.enText(t.id)), track(t.title, cardsApi.ofText(t.id))]);
+      for (const c of cols || []) await track(c.name, api.enBook(c.id));
+      const nCards = (mats || []).reduce((a, m) => a + (m.card_count || 0), 0);
+      return { materias: (mats || []).length, cartoes: nCards, textos: (texts || []).length, palavras: (words || []).length, turmas: (turmas || []).length };
     });
     const t = window.setTimeout(() => { syncNow(true); }, 1500); // em segundo plano, sem mostrar nada
     return () => window.clearTimeout(t);
