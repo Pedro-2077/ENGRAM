@@ -43,5 +43,11 @@ def seal_old(db: Session) -> int:
         u.tfa_secret = seal(u.tfa_secret)
         n += 1
     if n:
-        db.commit()
+        try:
+            db.commit()
+        except Exception:  # se der errado, o servidor liga mesmo assim e tenta de novo na próxima partida
+            db.rollback()
+            import logging
+            logging.getLogger(__name__).exception("Não deu para embaralhar os segredos das duas etapas agora.")
+            return 0
     return n

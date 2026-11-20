@@ -63,6 +63,8 @@ def migrate() -> None:
                 if name not in have:
                     cx.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} " + ddl.replace(":", "\\:")))
         if pg:
+            # tfa_secret nasceu com 64; o segredo embaralhado (secretbox) passa de 100 caracteres
+            cx.execute(text("ALTER TABLE users ALTER COLUMN tfa_secret TYPE VARCHAR(255)"))
             for table in ("flashcards", "questions", "essays"):
                 cx.execute(text(f"ALTER TABLE {table} ALTER COLUMN source_id DROP NOT NULL"))
             for table in ("sources", "flashcards", "questions", "essays"):
