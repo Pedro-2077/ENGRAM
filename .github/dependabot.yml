@@ -1,15 +1,35 @@
-# Uma vez por semana o GitHub confere se saiu correção para alguma biblioteca e abre um pedido de atualização.
+# Uma vez por mês o GitHub confere se saiu atualização das bibliotecas e abre UM pedido por área
+# (servidor, telas, pipeline). Saltos de versão grande (ex.: 6 -> 7) ficam de fora: podem quebrar o app
+# e só valem com calma. Correções de segurança chegam à parte (alertas do Dependabot).
 version: 2
 updates:
   - package-ecosystem: pip
     directory: /backend
     schedule:
-      interval: weekly
+      interval: monthly
+    groups:
+      servidor:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /frontend
     schedule:
-      interval: weekly
+      interval: monthly
+    groups:
+      telas:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    groups:
+      pipeline:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

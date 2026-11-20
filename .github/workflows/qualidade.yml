@@ -48,9 +48,9 @@ jobs:
         with:
           fetch-depth: 0  # olha o histórico inteiro, não só o último commit
       - name: Nenhuma chave ou senha no código (gitleaks)
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz | tar xz gitleaks
+          ./gitleaks git --redact --no-banner .
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
