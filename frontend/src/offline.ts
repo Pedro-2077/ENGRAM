@@ -105,15 +105,20 @@ const cacheable = (path: string) => !SKIP.some((r) => r.test(path));
 export class OfflineError extends Error {}
 
 /* ---------- bloquinho: revisões feitas sem internet (fase 2) ---------- */
-type Op = { op: string; path: string; body: Record<string, unknown>; kind: "c" | "s"; id: number; at: string };
+type Op = { op: string; path: string; body: Record<string, unknown>; kind: "c" | "s" | "p"; id: number; at: string; method?: string };
 const CARD_RE = /^\/cards\/(\d+)\/review$/;
 const SENT_RE = /^\/en\/sentences\/(\d+)\/rate$/;
+/** "Onde parei" (frase do texto, segundo do áudio): grava em segundo plano; sem internet vai para o bloquinho, vale o mais recente. */
+const POS_RE = /^\/en\/(texts|audios)\/(\d+)$/;
+const POS_KEYS = new Set(["pos", "done", "dur"]);
+/** Gravações automáticas (não foi a pessoa que pediu): sem internet falham em silêncio, sem recado. */
+const QUIET = [/^\/en\/texts\/\d+\/prepare$/];
 
 function qkey() { return QKEY + "." + (uid() || "anon"); }
 function readQ(): Op[] { try { return JSON.parse(localStorage.getItem(qkey()) || "[]"); } catch { return []; } }
 function writeQ(q: Op[]) { try { localStorage.setItem(qkey(), JSON.stringify(q)); } catch { /* */ } emit(); }
 /** Quantas revisões estão esperando para subir. */
-export function pending(): number { return readQ().length; }
+export function pending(): number { return readQ().filter((o) => o.kind !== "p").length; }
 export function usePending(): number { useNet(); return pending(); }
 
 function newOp(): string {
@@ -122,10 +127,18 @@ function newOp(): string {
 
 /** Guarda a revisão no bloquinho e responde como o servidor responderia (o suficiente para a tela seguir). */
 function enqueue(path: string, init: RequestInit): Response | null {
-  const mc = CARD_RE.exec(path), ms = SENT_RE.exec(path);
-  if (!mc && !ms) return null;
   let body: Record<string, unknown> = {};
   try { body = JSON.parse(String(init.body || "{}")); } catch { /* */ }
+  const mp = POS_RE.exec(path);
+  if (mp && (init.method || "").toUpperCase() === "PATCH" && Object.keys(body).every((k) => POS_KEYS.has(k))) {
+    const q = readQ();
+    const old = q.find((o) => o.kind === "p" && o.path === path);
+    const op: Op = { op: newOp(), path, body: { ...(old?.body || {}), ...body }, kind: "p", id: Number(mp[2]), at: new Date().toISOString(), method: "PATCH" };
+    writeQ([...q.filter((o) => o !== old), op]);
+    return new Response(null, { status: 204 });
+  }
+  const mc = CARD_RE.exec(path), ms = SENT_RE.exec(path);
+  if (!mc && !ms) return null;
   const rating = Number(body.rating);
   const at = new Date().toISOString();
   const op: Op = { op: newOp(), path, body: { ...body, at }, kind: mc ? "c" : "s", id: Number((mc || ms)![1]), at };
@@ -146,7 +159,12 @@ async function adjust(path: string, res: Response): Promise<Response> {
   let j: unknown;
   try { j = await res.clone().json(); } catch { return res; }
   let out: unknown = j;
-  if (/^\/cards\/due/.test(path) && Array.isArray(j)) out = j.filter((c: { id: number }) => !cards.has(c.id));
+  const mt = /^\/en\/texts\/(\d+)$/.exec(path);
+  const pos = mt && q.find((o) => o.kind === "p" && o.path === path);
+  if (pos && j && typeof j === "object" && (j as { text?: object }).text) {
+    const o = j as { text: object };
+    out = { ...o, text: { ...o.text, ...pos.body } }; // abre na frase onde parou, mesmo sem internet
+  } else if (/^\/cards\/due/.test(path) && Array.isArray(j)) out = j.filter((c: { id: number }) => !cards.has(c.id));
   else if (/^\/en\/review\?/.test(path) && j && typeof j === "object" && Array.isArray((j as { items?: unknown[] }).items)) {
     const o = j as { items: { sentence: { id: number } }[] };
     out = { ...o, items: o.items.filter((x) => !sents.has(x.sentence.id)) };
@@ -172,7 +190,8 @@ async function flush(): Promise<boolean> {
     let r: Response;
     try {
       const h = authHeaders(); h.set("Content-Type", "application/json");
-      r = await fetch("/api" + o.path, { method: "POST", headers: h, body: JSON.stringify({ ...o.body, op: o.op }) });
+      const body = o.kind === "p" ? o.body : { ...o.body, op: o.op };
+      r = await fetch("/api" + o.path, { method: o.method || "POST", headers: h, body: JSON.stringify(body) });
     } catch { return false; }
     if (r.status >= 500 || r.status === 401) return false; // tenta de novo depois, nada se perde
     q = readQ().filter((x) => x.op !== o.op); // 2xx: subiu; 4xx (cartão apagado etc.): não adianta repetir
@@ -204,14 +223,14 @@ export async function netFetch(path: string, init: RequestInit = {}): Promise<Re
       if (hit) return adjust(path, hit);
       throw new OfflineError("Sem internet, e isso ainda não estava salvo neste aparelho. Abra com internet uma vez para guardar.");
     }
-    if (method === "POST") { const r = enqueue(path, init); if (r) return r; }
-    if (method !== "GET") notify(NEEDS_NET);
+    if (method === "POST" || method === "PATCH") { const r = enqueue(path, init); if (r) return r; }
+    if (method !== "GET" && !QUIET.some((x) => x.test(path))) notify(NEEDS_NET);
     throw new OfflineError(method === "GET" ? "Sem internet." : NEEDS_NET.title + ".");
   }
   if (state === "off" || state === "erro") backOnline();
   if (read && res.ok && (res.headers.get("content-type") || "").includes("json")) {
     save(path, res.clone());
-    if (pending() > 0) return adjust(path, res);
+    if (readQ().length > 0) return adjust(path, res);
   }
   return res;
 }
@@ -288,7 +307,8 @@ export function syncNow(quiet = false): Promise<void> {
   prog = { done: 0, total: 0, failed: [], running: true };
   fellBack.clear();
   let shown = !quiet;
-  const showT = quiet ? window.setTimeout(() => { if (prog.running) { shown = true; set("prep"); } }, savedAt ? 1500 : 0) : 0;
+  // em segundo plano, o ícone só aparece na primeira vez neste aparelho (atualização de rotina fica invisível)
+  const showT = quiet && !savedAt ? window.setTimeout(() => { if (prog.running) { shown = true; set("prep"); } }, 0) : 0;
   syncing = (async () => {
     if (!(await reachable())) { window.clearTimeout(showT); prog = { ...prog, running: false }; set(quiet ? "off" : "erro"); startProbe(); return; }
     stopProbe();
@@ -338,6 +358,15 @@ function authHeaders(): Headers {
 }
 
 /** Marca a hora do último "tudo salvo" quando o app abre com internet e as leituras deram certo. */
+/** Atualização de rotina: no máximo a cada 30 min (abrir e fechar o app várias vezes não baixa tudo de novo). */
+export const REFRESH_MS = 30 * 60000;
+/** Ao abrir o app (ou voltar para ele): sobe o bloquinho na hora e atualiza o caderno se já passou da hora. */
+export function onAppOpen() {
+  if (syncing) return;
+  if (readQ().length > 0) { syncNow(); return; }
+  if (!savedAt || Date.now() - savedAt > REFRESH_MS) syncNow(true);
+}
+
 export function markSaved() {
   savedAt = Date.now();
   try { localStorage.setItem(SAVED, String(savedAt)); } catch { /* */ }

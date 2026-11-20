@@ -138,10 +138,10 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
     setI(j); setShown(false); setChg(false); setTrFail(null); setTrMenu(false); setEdit(null); setPop(null); setRng(null); setTyped(""); setRes(null); setDone(false);
     if (rv) return; // na revisão não mexe em onde a pessoa parou de ler
     window.clearTimeout(saveRef.current);
-    saveRef.current = window.setTimeout(() => { api.enPatch(id, { pos: j }).then((t) => setText(t)).catch(() => {}); }, 400);
+    saveRef.current = window.setTimeout(() => { api.enPatch(id, { pos: j }).then((t) => { if (t) setText(t); }).catch(() => {}); }, 400);
   };
   const next = () => {
-    if (i >= n - 1) { pl.stop(); if (rv) { rv.onEnd(); return; } setDone(true); api.enPatch(id, { pos: n - 1 }).then(setText).catch(() => {}); }
+    if (i >= n - 1) { pl.stop(); if (rv) { rv.onEnd(); return; } setDone(true); api.enPatch(id, { pos: n - 1 }).then((t) => { if (t) setText(t); }).catch(() => {}); }
     else moveTo(i + 1);
   };
 

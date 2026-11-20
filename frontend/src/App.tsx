@@ -29,7 +29,7 @@ import { Excluida } from "./profile/Excluida";
 import { clearMe, reloadMe, useMe } from "./profile/me";
 import { ConfirmLink, EmailBar, EmailGate } from "./profile/EmailConfirm";
 import { NetIcon, NetPop, NetToast } from "./NetStatus";
-import { forgetDevice, nameFor, setMainLists, syncNow } from "./offline";
+import { forgetDevice, nameFor, onAppOpen, setMainLists } from "./offline";
 import { todayApi } from "./todayApi";
 
 const NAVKEY = "engram.nav";
@@ -130,8 +130,10 @@ export function App() {
       const nCards = (mats || []).reduce((a, m) => a + (m.card_count || 0), 0);
       return { materias: (mats || []).length, cartoes: nCards, textos: (texts || []).length, palavras: (words || []).length, turmas: (turmas || []).length };
     });
-    const t = window.setTimeout(() => { syncNow(true); }, 1500); // em segundo plano, sem mostrar nada
-    return () => window.clearTimeout(t);
+    const t = window.setTimeout(onAppOpen, 1500); // em segundo plano; só baixa tudo se já passou da hora
+    const vis = () => { if (!document.hidden) onAppOpen(); };
+    document.addEventListener("visibilitychange", vis);
+    return () => { window.clearTimeout(t); document.removeEventListener("visibilitychange", vis); };
   }, [logged]);
   const { me } = useMe2(logged);
   useEffect(() => {

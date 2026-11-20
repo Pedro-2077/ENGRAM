@@ -27,7 +27,7 @@ function save(extra: { done?: boolean } = {}) {
   const body: { pos: number; done?: boolean; dur?: number } = { pos, ...extra };
   if (dur && Math.abs(dur - (a.dur || 0)) > 1 && savedDur !== a.id) { body.dur = dur; savedDur = a.id; }
   lastSave = Date.now();
-  api.enAudPatch(a.id, body).then((u) => { changed(u); }).catch(() => { /* tenta de novo no próximo salvamento */ });
+  api.enAudPatch(a.id, body).then((u) => { if (u) changed(u); }).catch(() => { /* tenta de novo no próximo salvamento */ });
 }
 
 function media(a: LessonItem) {
