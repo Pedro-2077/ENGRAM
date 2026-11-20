@@ -1,0 +1,3 @@
+# Senhas de mentira dos testes (abcdef-ghij-1), não são segredos de verdade
+7ccffbce32db0485fe826c7e17a5e5a92c96b76d:backend/tests/test_english.py:generic-api-key:431
+7ccffbce32db0485fe826c7e17a5e5a92c96b76d:backend/tests/test_cards_media.py:generic-api-key:52

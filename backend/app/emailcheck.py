@@ -8,7 +8,8 @@ Contas criadas antes desta função não têm linha aqui e contam como confirmad
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException
-from jose import JWTError, jwt
+import jwt
+from jwt import PyJWTError as JWTError
 from sqlalchemy import DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, Session, mapped_column
 

@@ -237,7 +237,8 @@ def test_pesquisa_de_tema_e_salvar(client, auth):
 
 def test_pesquisa_gemini_agrupa_por_fonte(monkeypatch):
     from app import ai
-    monkeypatch.setattr(ai.settings, "ai_provider", "gemini")
+    from app.config import settings
+    monkeypatch.setattr(settings, "ai_provider", "gemini")  # o padrão, não o "por pessoa"
     cand = {"groundingMetadata": {
         "groundingChunks": [{"web": {"uri": "https://a/1", "title": "pt.wikipedia.org"}}, {"web": {"uri": "https://b/2", "title": "forum.x.com"}}],
         "groundingSupports": [{"segment": {"text": "Frase A."}, "groundingChunkIndices": [0]},
