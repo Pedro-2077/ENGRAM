@@ -7,3 +7,8 @@ __pycache__/
 backend/outbox/
 backend/media/
 backend/.secret_key
+
+# senhas de produção (Neon, Render etc.) nunca vão para o GitHub
+*.env
+.env.*
+!.env.example
