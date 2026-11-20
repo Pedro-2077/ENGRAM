@@ -271,3 +271,8 @@ def test_texto_com_byte_nulo_e_limpo(client, auth):
     assert d["chars"] == len(sujo.replace("\x00", "").strip())
     r2 = client.post("/api/sources/text", json={"title": "T\x00x", "text": sujo}, headers=auth)
     assert r2.status_code == 200 and "\x00" not in r2.json()["title"]
+
+
+def test_health_aceita_head_do_despertador(client):
+    assert client.get("/api/health").status_code == 200
+    assert client.head("/api/health").status_code == 200

@@ -396,7 +396,7 @@ def master(qid: int, undo: bool = False, db: Session = Depends(get_db), user: Us
                              in_notebook=q.in_notebook, mastered=q.mastered)
 
 
-@router.get("/health")
+@router.api_route("/health", methods=["GET", "HEAD"])  # HEAD: o despertador (UptimeRobot) bate na porta sem entrar
 def health():
     return {"ok": True, "ai": settings.ai_provider}
 
