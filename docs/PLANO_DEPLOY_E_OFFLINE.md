@@ -153,7 +153,11 @@ Peças técnicas:
 - A sincronização vai precisar de "data da última mudança" nos dados (entra nas fases abaixo).
 
 ### Fases (cada uma com mockup quando tiver algo visível)
-1. [ ] **Abrir offline e ver** tudo como estava na última sincronização (só leitura) +
+1. [x] **Abrir offline e ver** (20/11/2026, mockup "Offline 1" v2 aprovado): `frontend/src/offline.ts` guarda toda
+       leitura (GET) no Cache Storage do navegador, separado por conta e apagado ao sair; ao abrir com internet,
+       sincroniza em silêncio (listas, cada matéria, tutor, inglês); sem internet, lê do caderno. Ícone discreto
+       (nuvem cortada amarela; girando ao sincronizar; nuvem verde 2 s; vermelha se falhar), caixinha de detalhes,
+       recado ao tentar revisar/gravar, aviso na tela de entrar. Arquivos (áudio/PDF) ficam para a fase 4.
        indicador de "sem internet" / "sincronizado às HH:MM".
 2. [ ] **Revisar offline**: cartões do dia e frases do inglês, com a fila sincronizando depois.
 3. [ ] **Editar offline** (cartões, questões, frases), com a regra de conflito.

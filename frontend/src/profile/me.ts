@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Me, api, auth } from "../api";
+import { setUser } from "../offline";
 
 let cur: Me | null = null;
 let failed = false;
@@ -9,7 +10,7 @@ const emit = () => subs.forEach((f) => f());
 export function setMe(m: Me | null) { cur = m; failed = false; emit(); }
 export function clearMe() { setMe(null); }
 export async function reloadMe(): Promise<Me | null> {
-  try { const m = await api.me(); setMe(m); return m; } catch { failed = true; emit(); return cur; }
+  try { const m = await api.me(); setUser(m.id); setMe(m); return m; } catch { failed = true; emit(); return cur; }
 }
 
 /** Perfil de quem está logado, compartilhado entre as telas. */

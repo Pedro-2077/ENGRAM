@@ -1,4 +1,5 @@
 import { auth, EnSentence } from "../api";
+import { netFetch } from "../offline";
 
 /** Frases do Inglês como cartões de revisão (Errei / Difícil / Bom / Fácil). Arquivo próprio para não mexer no api.ts. */
 export type SCard = { intervals: Record<string, string>; last: number; back: string };
@@ -10,7 +11,7 @@ export async function call<T>(path: string, init: RequestInit = {}): Promise<T> 
   if (auth.token) headers.set("Authorization", "Bearer " + auth.token);
   if (init.body) headers.set("Content-Type", "application/json");
   let res: Response;
-  try { res = await fetch("/api" + path, { ...init, headers }); } catch { throw new Error("Sem conexão com o servidor. Confira se o backend está rodando."); }
+  res = await netFetch(path, { ...init, headers }); // sem internet: leituras vêm do caderno do aparelho
   if (!res.ok) {
     let msg = "Algo deu errado (" + res.status + ").";
     if (res.status === 404 || res.status === 405) msg = "O servidor do Engram está desatualizado. Feche a janela preta do iniciar.bat e abra o iniciar.bat de novo.";

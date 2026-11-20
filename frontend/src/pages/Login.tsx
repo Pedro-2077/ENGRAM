@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { UserState, api, auth } from "../api";
 import { Ico, IC } from "../components";
+import { OfflineLoginNote } from "../NetStatus";
 import { P } from "../profile/icons";
 import { PW_MIN, pwHint, pwLevel } from "../profile/pwrule";
 import { setMe } from "../profile/me";
@@ -313,6 +314,7 @@ export function Login({ onDone, theme, setTheme, ThemePicker, reset = "", onRese
               {inErr === "cred" && <Fbox title="E-mail, @usuário ou senha incorretos" body="Confira os dados e tente de novo. Por segurança, não dizemos qual dos dois está errado." />}
               {inErr === "conn" && <Fbox title="Não deu para falar com o servidor" body="Sem internet, ou o servidor está fora do ar agora. Seus dados não foram afetados. Tente de novo em instantes." />}
               {inErr === "many" && <Fbox title="Entrar pausado por segurança" body={manyMsg} />}
+              <OfflineLoginNote />
               <button className="btn block" style={{ marginTop: 4 }} disabled={!id.trim() || !pw || inBusy}>{inBusy ? <><Spin /> Entrando...</> : "Entrar"}</button>
             </form>
           )}

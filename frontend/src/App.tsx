@@ -5,7 +5,7 @@ import { go, useRoute } from "./router";
 import { THEMES, Theme, applyTheme, loadTheme } from "./theme";
 import { Login } from "./pages/Login";
 import { Today } from "./pages/Today";
-import { cardsApi } from "./en/cardsApi";
+import { call, cardsApi } from "./en/cardsApi";
 import { Materias } from "./pages/Materias";
 import { Materia } from "./pages/Materia";
 import { Organizar } from "./pages/Organizar";
@@ -28,6 +28,9 @@ import { AvatarDefs } from "./profile/Avatar";
 import { Excluida } from "./profile/Excluida";
 import { clearMe, reloadMe, useMe } from "./profile/me";
 import { ConfirmLink, EmailBar, EmailGate } from "./profile/EmailConfirm";
+import { NetIcon, NetPop, NetToast } from "./NetStatus";
+import { forgetDevice, setMainLists, syncNow } from "./offline";
+import { todayApi } from "./todayApi";
 
 const NAVKEY = "engram.nav";
 const GEAR = "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z";
@@ -106,7 +109,23 @@ export function App() {
   const setRail = (v: boolean) => { setRailState(v); try { localStorage.setItem(NAVKEY, v ? "rail" : "full"); } catch { /* sem storage */ } };
   const [badges, setBadges] = useState<{ hoje: number; caderno: number }>({ hoje: 0, caderno: 0 });
 
-  useEffect(() => { auth.onUnauthorized(() => { clearMe(); setLogged(false); }); auth.onAccountDeleted(() => { reloadMe(); }); }, []);
+  const [netOpen, setNetOpen] = useState(false);
+  useEffect(() => { auth.onUnauthorized(() => { clearMe(); forgetDevice(); setLogged(false); }); auth.onAccountDeleted(() => { reloadMe(); }); }, []);
+  useEffect(() => {
+    if (!logged) return;
+    // caderno do aparelho: ao sincronizar, guarda também as listas principais e cada matéria por inteiro
+    setMainLists(async () => {
+      const ok = <T,>(p: Promise<T>) => p.catch(() => null);
+      const [mats, , , , , , texts, cols] = await Promise.all([ok(api.materias()), ok(api.me()), ok(api.stats()), ok(todayApi.get()), ok(cardsApi.count()), ok(api.due()),
+        ok(api.enTexts()), ok(api.enCollections()), ok(api.enAudios()), ok(api.enWords()), ok(api.turmas())]);
+      for (const m of mats || []) await Promise.all([ok(api.materia(m.id)), ok(api.study(m.id)), ok(api.materiaCards(m.id)), ok(api.due(undefined, m.id)),
+        ok(api.tutorHistory(m.id)), ok(api.pesquisaHistory(m.id)), ok(call("/notebook?status=pending&materia_id=" + m.id))]);
+      for (const t of texts || []) await Promise.all([ok(api.enText(t.id)), ok(cardsApi.ofText(t.id))]);
+      for (const c of cols || []) await ok(api.enBook(c.id));
+    });
+    const t = window.setTimeout(() => { syncNow(true); }, 1500); // em segundo plano, sem mostrar nada
+    return () => window.clearTimeout(t);
+  }, [logged]);
   const { me } = useMe2(logged);
   useEffect(() => {
     if (!logged) return;
@@ -117,7 +136,7 @@ export function App() {
     return () => window.clearInterval(h);
   }, [logged, route.name]);
   const setTheme = (t: Theme) => { applyTheme(t); setThemeState(t); };
-  const logout = () => { api.logout().catch(() => {}); auth.clear(); clearMe(); setLogged(false); go("/"); };
+  const logout = () => { api.logout().catch(() => {}); auth.clear(); clearMe(); forgetDevice(); setLogged(false); go("/"); };
 
   const resetDone = () => { window.history.replaceState(null, "", window.location.pathname + window.location.hash); setResetT(""); if (logged) { auth.clear(); clearMe(); setLogged(false); } };
   if (confirmT) return <><AvatarDefs /><ConfirmLink t={confirmT} logged={logged} onDone={() => { window.history.replaceState(null, "", window.location.pathname + window.location.hash); setConfirmT(""); }} /></>;
@@ -146,12 +165,14 @@ export function App() {
           </button>
         ))}
         <div style={{ flex: 1 }} />
+        <NetIcon rail open={netOpen} onToggle={() => setNetOpen(!netOpen)} />
         <button className={"nav" + (route.name === "config" ? " on" : "")} onClick={() => go("/config")} title="Configurações" aria-label="Configurações"><Ico d={GEAR} /> <span className="lb">Configurações</span></button>
         <button className="nav" onClick={logout} title="Sair" aria-label="Sair"><Ico d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M16 8l4 4-4 4M20 12H9" /> <span className="lb">Sair</span></button>
       </aside>
       <div style={{ flex: 1, minWidth: 0 }}>
         <header className="topbar">
           <Logo size={26} />
+          <NetIcon open={netOpen} onToggle={() => setNetOpen(!netOpen)} />
           {/* no celular, as Configurações (com o tema) ficam na engrenagem do canto */}
           <button className={"themeic" + (route.name === "config" ? " on" : "")} style={{ marginLeft: "auto" }} onClick={() => go("/config")} title="Configurações" aria-label="Configurações"><Ico d={GEAR} /></button>
         </header>
@@ -180,6 +201,8 @@ export function App() {
           </div>
         </main>
         <LessonBar />
+        <NetPop open={netOpen} onClose={() => setNetOpen(false)} rail={rail} />
+        <NetToast />
         <nav className="tabbar" aria-label="Principal">
           {nav.map((n) => (
             <button key={n.id} className={active === n.id ? "on" : ""} onClick={() => go(n.path)}>

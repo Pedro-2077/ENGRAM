@@ -1,4 +1,5 @@
 import type { Block } from "./textFormat";
+import { netFetch, setTokenGetter } from "./offline";
 export type Source = {
   id: number; title: string; kind: string; status: "novo" | "pronto" | "erro"; error: string;
   created_at: string; chars: number; card_count: number; due_count: number; question_count: number; essay_count: number;
@@ -113,6 +114,8 @@ try { token = localStorage.getItem(KEY) || ""; } catch { /* sem storage */ }
 let onUnauth: () => void = () => {};
 let onDeleted: () => void = () => {};
 
+setTokenGetter(() => token);
+
 export const auth = {
   get token() { return token; },
   set(t: string) { token = t; try { localStorage.setItem(KEY, t); } catch { /* */ } },
@@ -144,11 +147,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (token) headers.set("Authorization", "Bearer " + token);
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
   let res: Response;
-  try {
-    res = await fetch("/api" + path, { ...init, headers });
-  } catch {
-    throw new Error("Sem conexão com o servidor. Confira se o backend está rodando.");
-  }
+  res = await netFetch(path, { ...init, headers }); // sem internet: leituras vêm do caderno do aparelho (offline.ts)
   if (res.status === 401 && token) { auth.clear(); onUnauth(); }
   if (!res.ok) {
     let msg = "Algo deu errado (" + res.status + ").";
