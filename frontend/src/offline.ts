@@ -56,8 +56,8 @@ export const NEEDS_NET = { title: "Isso precisa de internet por enquanto", text:
 export const REVIEW_NEEDS_NET = { title: "Revisar precisa de internet por enquanto", text: "Dá para ver os cartões. Revisar sem internet chega na próxima versão." };
 
 /* ---------- ganchos para os arquivos baixados (downloads.ts) ---------- */
-type Hooks = { saved: (path: string, text: string) => void; forget: () => Promise<void>; afterSync: () => void };
-let hooks: Hooks = { saved: () => {}, forget: async () => {}, afterSync: () => {} };
+type Hooks = { saved: (path: string, text: string) => void; forget: () => Promise<void>; afterSync: () => void; files: (track: Track) => Promise<void>; needFiles: () => boolean };
+let hooks: Hooks = { saved: () => {}, forget: async () => {}, afterSync: () => {}, files: async () => {}, needFiles: () => false };
 export function setFileHooks(h: Hooks) { hooks = h; }
 export { emit as notifyChange, uid as currentUid, authHeaders as authHeadersFor };
 
@@ -334,6 +334,7 @@ export function syncNow(quiet = false): Promise<void> {
           if ((r.headers.get("content-type") || "").includes("json")) await save(p, r);
         })())));
       }
+      await hooks.files(track); // imagens e áudios dos cartões e das frases: fazem parte do "tudo salvo"
       window.clearTimeout(showT);
       const allFail = [...prog.failed, ...fellBack];
       const nFail = new Set(allFail).size;
@@ -343,7 +344,7 @@ export function syncNow(quiet = false): Promise<void> {
       summary = { counts, failed: nFail ? failed : [], nFail, total: prog.total, at: Date.now() };
       try { localStorage.setItem(SUM, JSON.stringify(summary)); } catch { /* */ }
       if (!nFail) markSaved();
-      hooks.afterSync(); // arquivos (imagens e áudios dos cartões, downloads) em segundo plano
+      hooks.afterSync(); // coleções e turmas baixadas (↓) ficam em dia, em segundo plano
       if (nFail) { set("falta"); return; }
       if (quiet && !shown) { if (state !== "online") set("online"); return; }
       set("ok");
@@ -374,7 +375,7 @@ export const REFRESH_MS = 30 * 60000;
 export function onAppOpen() {
   if (syncing) return;
   if (readQ().length > 0) { syncNow(); return; }
-  if (!savedAt || Date.now() - savedAt > REFRESH_MS) syncNow(true);
+  if (!savedAt || Date.now() - savedAt > REFRESH_MS || hooks.needFiles()) syncNow(true);
 }
 
 export function markSaved() {

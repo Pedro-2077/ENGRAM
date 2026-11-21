@@ -79,7 +79,7 @@ export function SemInternet() {
         <div className="pqlk offrow">
           <span className="pqli"><PI d={ICO.imagens} s={18} /></span>
           <span className="pqlt"><b>Imagens e áudios dos cartões</b><span>Baixam sozinhos com o resto{dl.autoCount ? " · " + fmtBytes(dl.autoBytes) : ""}</span></span>
-          <span className="ck"><PI d={CHK} s={18} /></span>
+          {sum && <span className={"ck" + (mat("Áudios e imagens") ? " wn" : "")}><PI d={mat("Áudios e imagens") ? ALR : CHK} s={18} /></span>}
         </div>
         <div className="offsec">Baixados por você</div>
         {dl.packs.length === 0 && <div className="offempty">Nada baixado ainda.</div>}

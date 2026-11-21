@@ -11,7 +11,7 @@
  */
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { currentUid, isOffline, notify, notifyChange, setFileHooks, useNet } from "./offline";
+import { currentUid, isOffline, notify, notifyChange, setFileHooks, Track, useNet } from "./offline";
 
 const FILES = "engram-arquivos-v1";
 const REG = "engram.baixados";
@@ -243,38 +243,43 @@ function onSaved(path: string, text: string) {
   try { localStorage.setItem(refsKey(), JSON.stringify(refs)); } catch { /* */ }
 }
 
-let autoBusy = false;
-/** Baixa os leves que faltam e tira os que nenhum cartão/frase usa mais. Os áudios das lições ficam de fora (são por ↓). */
-async function syncAuto() {
-  if (autoBusy || !("caches" in window) || !currentUid()) return;
-  autoBusy = true;
-  try {
-    const refs = readRefs();
-    const heavy = new Set((refs["/en/audios"] || []).map(mediaKey));
-    const want = new Map<string, string>();
-    for (const [path, urls] of Object.entries(refs)) {
-      if (path === "/en/audios") continue;
-      for (const u of urls) { const k = mediaKey(u); if (!heavy.has(k)) want.set(k, u); }
-    }
-    const r = R();
-    const gone = Object.keys(r.auto).filter((k) => !want.has(k));
-    for (const k of gone) delete r.auto[k];
-    if (gone.length) { saveReg(); await drop(gone.filter((k) => !usedElsewhere(k, ""))); }
-    for (const [k, u] of want) {
-      if (r.auto[k] !== undefined) continue;
-      if (Object.values(r.packs).some((p) => p.files[k] !== undefined)) continue;
-      try {
-        const res = await fetch(u + "&via=app");
-        if (!res.ok) continue;
-        r.auto[k] = await put(k, res);
-        saveReg();
-      } catch { break; } // a internet caiu: tenta na próxima
-    }
-  } finally { autoBusy = false; }
+const FILES_OK = "engram.arqok";
+const filesOkKey = () => FILES_OK + "." + (currentUid() || "anon");
+/** Ainda não baixou os leves neste aparelho (ex.: logo depois de atualizar o app): sincroniza já, sem esperar 30 min. */
+function needFiles(): boolean { try { return !!currentUid() && !localStorage.getItem(filesOkKey()); } catch { return false; } }
+
+/**
+ * Leves: baixa os que faltam e tira os que nenhum cartão/frase usa mais. Faz parte do "Salvar tudo"
+ * (cada arquivo conta no "X de Y itens"; se a internet cair, entra no "Faltou salvar"). Os áudios das lições ficam de fora (são por ↓).
+ */
+async function syncAuto(track: Track) {
+  if (!("caches" in window) || !currentUid()) return;
+  const refs = readRefs();
+  const heavy = new Set((refs["/en/audios"] || []).map(mediaKey));
+  const want = new Map<string, string>();
+  for (const [path, urls] of Object.entries(refs)) {
+    if (path === "/en/audios") continue;
+    for (const u of urls) { const k = mediaKey(u); if (!heavy.has(k)) want.set(k, u); }
+  }
+  const r = R();
+  const gone = Object.keys(r.auto).filter((k) => !want.has(k));
+  for (const k of gone) delete r.auto[k];
+  if (gone.length) { saveReg(); await drop(gone.filter((k) => !usedElsewhere(k, ""))); }
+  const miss = Array.from(want).filter(([k]) => r.auto[k] === undefined && !Object.values(r.packs).some((p) => p.files[k] !== undefined));
+  let fails = 0;
+  for (let i = 0; i < miss.length; i += 4) {
+    await Promise.all(miss.slice(i, i + 4).map(([k, u]) => track("Áudios e imagens", (async () => {
+      const res = await fetch(u + "&via=app");
+      if (res.status === 404) return; // apagado: não conta como faltando
+      if (!res.ok) throw new Error(String(res.status));
+      r.auto[k] = await put(k, res);
+      saveReg();
+    })()).then((v) => { if (v === null) fails += 1; })));
+  }
+  if (!fails) { try { localStorage.setItem(filesOkKey(), "1"); } catch { /* */ } }
 }
 
 async function afterSync() {
-  await syncAuto();
   for (const key of Object.keys(R().packs)) { if (isOffline()) break; await run(key); }
 }
 
@@ -283,13 +288,13 @@ async function forget() {
   try {
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const k = localStorage.key(i) || "";
-      if (k.startsWith(REG + ".") || k.startsWith(REFS + ".")) localStorage.removeItem(k);
+      if (k.startsWith(REG + ".") || k.startsWith(REFS + ".") || k.startsWith(FILES_OK + ".")) localStorage.removeItem(k);
     }
   } catch { /* */ }
   reg = { packs: {}, auto: {} }; regFor = "";
 }
 
-setFileHooks({ saved: onSaved, forget, afterSync: () => { void afterSync(); } });
+setFileHooks({ saved: onSaved, forget, afterSync: () => { void afterSync(); }, files: syncAuto, needFiles });
 
 /** Abre um material baixado da turma. Com o service worker ativo abre pelo endereço guardado (mantém o nome do arquivo). */
 export async function openSaved(iid: number) {
