@@ -3,6 +3,9 @@ import { api, ItemType, LinkPreview, Materia, TItem, TItemDetail, TItems, TTopic
 import { Confirm, Dots, Ico } from "../components";
 import { ITEM_UI, ItemIcon, StatusPill, TI, useEsc, when } from "./shared";
 import { DueChip, MyWork, openWith, TarefaDetalhe } from "./Tarefa";
+import { FILE_NOT_SAVED, isSaved, openSaved, turmaKey } from "../downloads";
+import { DlMark } from "../DlButton";
+import { isOffline, notify, useNet } from "../offline";
 
 const MAX_MB = 25;
 const ACCEPT = ".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.mp3,.m4a,.wav,.ogg,.webm";
@@ -10,7 +13,11 @@ const LINK_OK = /^https?:\/\/\S+\.\S+/;
 const bytes = (n: number) => (n < 1024 ? n + " B" : n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toFixed(1).replace(".", ",") + " MB");
 
 /** Abre um material em outra aba. A aba é aberta já no clique (senão o navegador bloqueia) e recebe o endereço depois. */
-function openItem(tid: number, iid: number, fail: (m: string) => void) { openWith(() => api.turmaItemOpen(tid, iid), fail); }
+function openItem(tid: number, iid: number, fail: (m: string) => void) {
+  if (isSaved(turmaKey(iid))) { void openSaved(iid); return; } // baixado: abre do aparelho (com ou sem internet)
+  if (isOffline()) { notify(FILE_NOT_SAVED); return; }
+  openWith(() => api.turmaItemOpen(tid, iid), fail);
+}
 
 /** Miniatura desenhada do arquivo (a miniatura real fica para depois). */
 function Thumb({ type, video }: { type: ItemType; video?: boolean }) {
@@ -26,6 +33,7 @@ export function Itens({ tid, data, err, lead, owner, sel, setSel, refresh, say, 
   tid: number; data: TItems | null; err: string; lead: boolean; owner: boolean; sel: number | null; setSel: (id: number | null) => void;
   refresh: () => void; say: (m: string) => void; editTopic: (t: TTopic) => void; moveItem: (it: TItem) => void;
 }) {
+  useNet();
   const [tf, setTf] = useState("all");
   const [kf, setKf] = useState<"all" | "atv" | "mat">("all");
   const [mine, setMine] = useState(false);
@@ -114,7 +122,7 @@ export function Itens({ tid, data, err, lead, owner, sel, setSel, refresh, say, 
                       <div className="tm-ach">
                         <button type="button" className="tm-acb" aria-expanded={exp} onClick={() => setAcOpen((o) => ({ ...o, [x.id]: !exp }))}>
                           <ItemIcon type={x.type} />
-                          <span className="tm-actw"><span className="tm-act">{x.title}</span><span className="tm-acs">{x.meta} · {when(x.at)}</span></span>
+                          <span className="tm-actw"><span className="tm-act">{x.title}</span><span className="tm-acs">{x.meta} · {when(x.at)}{x.kind === "mat" && isSaved(turmaKey(x.id)) && <DlMark m="ok" />}</span></span>
                           {atv && <span className="tm-acd"><DueChip due={x.due} late={x.my?.status === "late"} />{x.my ? <StatusPill s={x.my.status} /> : x.stats && <span className="badge tm-pill">{x.stats.done} de {x.stats.total} entregaram</span>}</span>}
                           <span className="tm-acm">{atv ? "Postada: " : "Item postado: "}{when(x.at)}</span>
                           <span className="tm-chev"><Ico d="M6 9l6 6 6-6" s={18} /></span>

@@ -352,7 +352,7 @@ def test_lesson_audios(client, auth):
     r = up("Licao_001.mp3", collection_id=c["id"], text_id=t1["id"], dur=252)
     assert r.status_code == 200, r.text
     a1 = r.json()
-    assert a1["name"] == "Licao 001" and a1["text_title"] == "PDF 001" and a1["ord"] == 0 and a1["dur"] == 252
+    assert a1["name"] == "Licao 001" and a1["text_title"] == "PDF 001" and a1["ord"] == 0 and a1["dur"] == 252 and a1["size"] == len(mp3)
     a2 = up("x.mp3", name="Exercícios", collection_id=c["id"]).json()
     assert a2["ord"] == 1 and a2["text_id"] is None
     assert up("bad.mp3").status_code == 200  # solto

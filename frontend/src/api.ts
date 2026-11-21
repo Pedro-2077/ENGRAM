@@ -14,7 +14,7 @@ export type Card = {
   front_html?: string; back_html?: string; media?: CardMedia; deck?: string;
 };
 export type EnText = { id: number; title: string; kind: "colado" | "pdf" | "fonte"; n: number; pos: number; seen: number; source_id: number | null; materia: string; created_at: string; opened: boolean; opened_at: string | null; aud_n: number; words_n: number; collection_id: number | null; ord: number; lesson?: EnAudio | null };
-export type EnAudio = { id: number; name: string; url: string; collection_id: number | null; text_id: number | null; text_title: string; ord: number; dur: number; pos: number; done: boolean };
+export type EnAudio = { id: number; name: string; url: string; size?: number; collection_id: number | null; text_id: number | null; text_title: string; ord: number; dur: number; pos: number; done: boolean };
 export type EnCollection = { id: number; name: string; color: number };
 export type EnSentence = { id: number; idx: number; en: string; pt: string; pt_src: "" | "texto" | "ia" | "voce"; aud: string; aud_id: string; terms: EnTerm[]; times: (number | null)[]; prep?: boolean; par?: boolean };
 export type EnTerm = { e: number[]; p: number[] };

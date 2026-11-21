@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urljoin, urlparse
 
 import httpx
-from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, Response, UploadFile
 import jwt
 from jwt import PyJWTError as JWTError
 from pydantic import BaseModel, Field
@@ -243,7 +243,8 @@ def abrir(tid: int, iid: int, user: User = Depends(current_user), db: Session = 
 
 
 @router.get("/file/{token}")
-def arquivo(token: str, db: Session = Depends(get_db)):
+def arquivo(token: str, via: str = Query(""), db: Session = Depends(get_db)):
+    """via=app: o próprio servidor entrega os bytes (o app guarda o arquivo para abrir sem internet)."""
     try:
         claims = jwt.decode(token, settings.secret_key, algorithms=[ALGO])
     except JWTError:
@@ -263,6 +264,12 @@ def arquivo(token: str, db: Session = Depends(get_db)):
         mime = MEDIA_TYPES[d["ext"]][1]
     kind_ = EXT.get(d.get("ext", ""), ("pdf", ""))[0]
     disp = "inline" if (kind_ if claims.get("t") == "ts" else it.type) in INLINE else "attachment"
+    if via == "app":
+        data = storage.store.get(fkey(stored))
+        if data is None:
+            raise HTTPException(404, "Arquivo não encontrado.")
+        return Response(data, media_type=mime, headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+                                                        "Content-Disposition": storage._disposition(disp, d.get("name") or "arquivo")})
     r = storage.store.response(fkey(stored), mime, cache="private, max-age=300", filename=d.get("name") or "arquivo", disposition=disp)
     if r is None:
         raise HTTPException(404, "Arquivo não encontrado.")

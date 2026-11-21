@@ -23,7 +23,7 @@ export default defineConfig({
           { src: "icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
         ],
       },
-      workbox: { navigateFallbackDenylist: [/^\/api/] },
+      workbox: { navigateFallbackDenylist: [/^\/api/, /^\/__arquivo/], importScripts: ["sw-arquivos.js"] },
     }),
   ],
   server: { port: 5173, proxy: { "/api": "http://localhost:8000" } },

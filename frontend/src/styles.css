@@ -1260,3 +1260,45 @@ body.has-ap .main{padding-bottom:120px}
 @media (max-width:600px){.offst{flex-wrap:wrap}.offst .btn2{width:100%}}
 .offrow{cursor:default!important}.offrow .pqlt span{color:var(--mu)}
 .offrow .ck{color:var(--ok);display:inline-flex}.offrow .ck.wn{color:var(--wn)}.offrow .ck.mu{color:var(--mu)}
+
+/* ---------- Sem internet, fase 4: baixar áudios e PDFs ---------- */
+.dlw{position:relative;display:inline-flex;flex:0 0 auto}
+.dlb{width:40px;height:40px;padding:0!important;min-height:0!important;border-radius:10px;border:0!important;background:transparent!important;box-shadow:none!important;color:var(--mu);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;position:relative}
+.dlb:hover{background:var(--s2)!important;color:var(--tx)}
+.dlb.ok{color:var(--ok)}
+.dlb.ing{color:var(--act)}
+.dlb .dot{position:absolute;top:7px;right:7px;width:8px;height:8px;border-radius:99px;background:var(--act);box-shadow:0 0 0 2px var(--bg)}
+.dlb.dim{opacity:.45}
+.dlb.on{background:var(--s2)!important}
+.dlb.bx{border:1px solid var(--bd)!important;height:40px}
+.dlring{display:block;flex:0 0 auto;width:22px;height:22px}
+.dlrow{display:flex;gap:8px;align-items:center}
+.tm-hw{position:relative}
+.tm-dl{position:absolute;right:16px;bottom:16px;z-index:5}
+.tm-dl .dlb{width:36px;height:32px;border-radius:9px;background:rgba(255,255,255,.18)!important;color:#fff}
+.tm-dl .dlb.ok{background:rgba(255,255,255,.92)!important;color:#0d8a5f}
+.tm-dl .dlb .dot{box-shadow:0 0 0 2px #7c6cf0;background:#fff}
+.tm-dl .dlb .dlring circle:first-child{stroke:rgba(255,255,255,.35)}
+.dlpop{position:absolute;top:calc(100% + 8px);right:0;z-index:70;width:min(320px,calc(100vw - 32px));background:var(--s1);border:1px solid var(--bd);border-radius:16px;box-shadow:0 18px 44px rgba(0,0,0,.5);padding:16px;display:flex;flex-direction:column;gap:10px;text-align:left;font-weight:400;color:var(--tx);white-space:normal}
+.dlpop h3{margin:0;font-size:15px;display:flex;align-items:center;gap:8px}
+.dlpop h3 svg{color:var(--act)}.dlpop.ok h3 svg{color:var(--ok)}
+.dlpop .big{font-size:14px}.dlpop .big b{font-weight:700}
+.dlpop p{margin:0;font-size:13px;line-height:1.45;color:var(--mu)}
+.dlpop p.err{color:var(--dg)}
+.dlpop .acts{display:flex;gap:8px;margin-top:4px}
+.dlpop .acts button{flex:1;min-height:40px;font-size:13.5px}
+.dlpop .btn2.rm{color:var(--dg)}
+.dlm{display:inline-flex;align-items:center;gap:3px;font-weight:600;vertical-align:-1px}
+.dlm.ok{color:var(--ok)}.dlm.ing{color:var(--act)}.dlm.nw{color:var(--act)}
+.dlm svg{flex:0 0 auto}
+.ap-pl.dimx{opacity:.4}
+.offsec{margin:14px 2px 2px;font-family:var(--fm);font-size:11px;letter-spacing:.08em;color:var(--mu);text-transform:uppercase}
+.offrow .rmb{flex:0 0 auto;min-height:34px;padding:0 12px;border-radius:9px;border:1px solid var(--bd);background:transparent;color:var(--tx);font-size:13px;font-weight:600;cursor:pointer;font-family:var(--ff);display:inline-flex;align-items:center;gap:6px}
+.offrow .rmb:hover{color:var(--dg);border-color:color-mix(in srgb,var(--dg) 50%,var(--bd))}
+.offspace{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:12px;border:1px solid var(--bd);background:var(--s1);font-size:13px;color:var(--mu)}
+.offspace b{color:var(--tx);font-weight:600}
+.offspace .sbar{display:block;height:6px;border-radius:99px;background:var(--bd);overflow:hidden}
+.offspace .sbar>span{display:block;height:100%;background:var(--act);border-radius:99px}
+.offempty{padding:14px;border-radius:12px;border:1px dashed var(--bd);font-size:13px;color:var(--mu);line-height:1.45}
+@media (max-width:860px){.dlrow{width:100%}.dlrow .ex-cont{flex:1}.dlb.bx{width:44px;height:44px}}
+@media (max-width:600px){.dlpop{position:fixed;top:auto;left:12px;right:12px;bottom:84px;width:auto;box-shadow:0 -10px 40px rgba(0,0,0,.6)}}

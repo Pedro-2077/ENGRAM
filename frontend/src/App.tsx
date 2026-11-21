@@ -30,6 +30,7 @@ import { clearMe, reloadMe, useMe } from "./profile/me";
 import { ConfirmLink, EmailBar, EmailGate } from "./profile/EmailConfirm";
 import { NetIcon, NetPop, NetToast } from "./NetStatus";
 import { forgetDevice, nameFor, onAppOpen, setMainLists } from "./offline";
+import "./downloads"; // arquivos guardados no aparelho (fase 4)
 import { todayApi } from "./todayApi";
 
 const NAVKEY = "engram.nav";
@@ -127,6 +128,7 @@ export function App() {
         track(m.name, call("/notebook?status=pending&materia_id=" + m.id))]);
       for (const t of texts || []) await Promise.all([track(t.title, api.enText(t.id)), track(t.title, cardsApi.ofText(t.id))]);
       for (const c of cols || []) await track(c.name, api.enBook(c.id));
+      for (const t of turmas || []) await Promise.all([track(t.name, api.turma(t.id)), track(t.name, api.turmaPosts(t.id)), track(t.name, api.turmaItems(t.id))]);
       const nCards = (mats || []).reduce((a, m) => a + (m.card_count || 0), 0);
       return { materias: (mats || []).length, cartoes: nCards, textos: (texts || []).length, palavras: (words || []).length, turmas: (turmas || []).length };
     });

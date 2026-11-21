@@ -7,7 +7,10 @@ import { PreviewData, PreviewDialog } from "../cards/Preview";
 import { cardHtml } from "../cards/rich";
 import { Editor, dueMs, dueText } from "./MateriaCartoes";
 import { SpeakEn } from "../en/speak";
-import { AddAudio, asQueue, AudMove, AudRename, AudRow, colName, LinkDlg, PLAY, WAVE } from "../en/Audios";
+import { AddAudio, asQueue, AudMove, AudRename, AudRow, colName, LinkDlg, PLAY, playAll, WAVE } from "../en/Audios";
+import { dlInfo, isSaved, mediaKey } from "../downloads";
+import { DlButton } from "../DlButton";
+import { isOffline, useNet } from "../offline";
 import { lesson } from "../en/lesson";
 import { cardsApi } from "../en/cardsApi";
 import { Book } from "../en/Book";
@@ -19,6 +22,7 @@ const CHECK = "M5 12.5l4.5 4.5L19 7.5";
 
 /** Módulo Inglês: Textos (ler frase por frase) e Palavras (cartões do Inglês, com a mesma revisão das matérias). */
 export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; col?: number }) {
+  useNet(); // redesenha quando a internet cai/volta e enquanto baixa
   const [texts, setTexts] = useState<EnText[] | null>(null);
   const [auds, setAuds] = useState<EnAudio[] | null>(null);
   const [addAud, setAddAud] = useState<number | null>(null);
@@ -142,7 +146,7 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
     const l = audsOf(cid);
     const q = asQueue(l, cols || []);
     const swap = (i: number, d: number) => { const ids = l.map((a) => a.id); const j = i + d; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; audOrder(cid, ids); };
-    return { l, q, el: <div className="ex-ol" role="list">{l.map((a, i) => <AudRow key={a.id} a={a} queue={q} menu={audMenu(a)} order={ordered ? { first: i === 0, last: i === l.length - 1, up: () => swap(i, -1), down: () => swap(i, 1) } : undefined} />)}</div> };
+    return { l, q, el: <div className="ex-ol" role="list">{l.map((a, i) => <AudRow key={a.id} a={a} queue={q} menu={audMenu(a)} dl={ordered && cid ? dlInfo("col", cid, l.map((x) => mediaKey(x.url))) : undefined} order={ordered ? { first: i === 0, last: i === l.length - 1, up: () => swap(i, -1), down: () => swap(i, 1) } : undefined} />)}</div> };
   };
 
   let body;
@@ -165,7 +169,7 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
         {groups.map((g) => (
           <div key={g.key} className="stack" style={{ gap: 8 }}>
             <div className="row ap-gh"><span className="mono">{g.name.toUpperCase()} · {plural(g.l.length, "áudio", "áudios")}</span>
-              {g.l.length > 1 && <button type="button" className="lk ap-all" onClick={() => lesson.play(g.q, 0)}><Ico d={PLAY} s={13} />Ouvir tudo</button>}</div>
+              {g.l.length > 1 && <button type="button" className="lk ap-all" onClick={() => playAll(g.q)}><Ico d={PLAY} s={13} />Ouvir tudo</button>}</div>
             {g.el}
           </div>
         ))}
@@ -186,7 +190,9 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
             <p className="mu ex-tip">Ligue cada áudio ao texto da lição: ele aparece na lista com o nome do texto. Áudios sem texto, como exercícios, também podem ficar aqui. O “Ouvir tudo” toca na ordem de ↑ ↓.</p>
           </>
         ); })()}
-        audPlay={(() => { const x = audList(c.id, true); return x.l.length ? () => lesson.play(x.q, 0) : null; })()}
+        audPlay={(() => { const x = audList(c.id, true); return x.l.length ? () => playAll(x.q) : null; })()}
+        audDl={<DlButton kind="col" id={c.id} name={c.name} keys={audsOf(c.id).map((a) => mediaKey(a.url))} />}
+        audDim={isOffline() && !audsOf(c.id).some((a) => isSaved(mediaKey(a.url)))}
         onAddAud={() => setAddAud(c.id)}
         onAdd={() => setAdd(true)} onRen={() => setRenC(c)} onDel={() => setDelC(c)}
         onOrder={async (ids) => {
@@ -668,7 +674,7 @@ function ColBar({ st, big }: { st: ReturnType<typeof colState>; big?: boolean })
   );
 }
 
-function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, audN, audPane, bookPane, audPlay, onAddAud }: { audPlay: (() => void) | null; onAddAud: () => void; c: EnCollection; texts: EnText[]; menu: (t: EnText) => { label: string; sub?: string; danger?: boolean; onClick: () => void }[]; onAdd: () => void; onRen: () => void; onDel: () => void; onOrder: (ids: number[]) => void; ctab: "t" | "a" | "b"; setCtab: (t: "t" | "a" | "b") => void; audN: number; audPane: ReactNode; bookPane: ReactNode }) {
+function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, audN, audPane, bookPane, audPlay, onAddAud, audDl, audDim }: { audDl: ReactNode; audDim: boolean; audPlay: (() => void) | null; onAddAud: () => void; c: EnCollection; texts: EnText[]; menu: (t: EnText) => { label: string; sub?: string; danger?: boolean; onClick: () => void }[]; onAdd: () => void; onRen: () => void; onDel: () => void; onOrder: (ids: number[]) => void; ctab: "t" | "a" | "b"; setCtab: (t: "t" | "a" | "b") => void; audN: number; audPane: ReactNode; bookPane: ReactNode }) {
   const st = colState(texts);
   const nx = nextOf(texts);
   const swap = (i: number, d: number) => { const ids = texts.map((t) => t.id); const j = i + d; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; onOrder(ids); };
@@ -702,7 +708,7 @@ function ColPage({ c, texts, menu, onAdd, onRen, onDel, onOrder, ctab, setCtab, 
       {ctab === "t" && nx && (st.mode === "rev"
         ? <button type="button" className="btn ex-cont" onClick={() => go("/ingles/revisar/c/" + c.id)}>Revisar · {st.pend}</button>
         : <button type="button" className="btn ex-cont" onClick={() => openText(nx)}>{ctaOf(nx)} ›</button>)}
-      {ctab === "a" && <button type="button" className="btn ex-cont" disabled={!audPlay} onClick={() => audPlay && audPlay()}><Ico d={PLAY} s={15} />Ouvir tudo</button>}
+      {ctab === "a" && <div className="dlrow"><button type="button" className={"btn ex-cont" + (audDim ? " dimx" : "")} disabled={!audPlay} onClick={() => audPlay && audPlay()}><Ico d={PLAY} s={15} />Ouvir tudo</button>{audN > 0 && audDl}</div>}
       </div>
       {ctab === "b" ? bookPane : ctab === "a" ? audPane : <>
       {texts.length === 0 ? <p className="mu ex-empty">Nenhum texto aqui ainda. Toque em + Texto, no topo.</p> : (

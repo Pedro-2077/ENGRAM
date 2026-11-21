@@ -67,6 +67,9 @@ def test_arquivo_vira_material_e_cartao_no_mural(client, files):
     f = client.get(u["url"])
     assert f.status_code == 200 and f.content == PDF and f.headers["content-type"] == "application/pdf" and f.headers["content-disposition"].startswith("inline")
     assert client.get("/api/turmas/file/lixo").status_code == 404
+    # via=app: o próprio servidor entrega os bytes (o app guarda para abrir sem internet)
+    g = client.get(u["url"] + "?via=app")
+    assert g.status_code == 200 and g.content == PDF and g.headers["content-type"] == "application/pdf" and "Normaliza" in g.headers["content-disposition"]
 
 
 def test_arquivo_confere_conteudo_tamanho_e_tipo(client, files, monkeypatch):

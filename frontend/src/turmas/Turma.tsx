@@ -1,3 +1,5 @@
+import { DlButton } from "../DlButton";
+import { turmaKey } from "../downloads";
 import { ReactNode, useEffect, useState } from "react";
 import { api, TItem, TItems, TPerson, TTopic, TurmaDetail } from "../api";
 import { Confirm, Dots, Ico } from "../components";
@@ -116,6 +118,7 @@ export function Turma({ id }: { id: number }) {
             {lead && <button type="button" className="tm-hc" onClick={() => setBig(true)} aria-label="Mostrar o código na tela"><Ico d={TI.key} s={14} />Código {share.inv ? share.inv.code : "···-···"}<Ico d={TI.screen} s={14} /></button>}
           </div>
         </div>
+        <DlButton kind="tur" id={t.id} name={t.name} hero keys={itemsData ? itemsData.items.filter((i) => i.kind === "mat" && i.type !== "link").map((i) => turmaKey(i.id)) : undefined} />
         <span className="tm-hm"><Dots label="Mais ações da turma" items={menu} /></span>
       </div>
 

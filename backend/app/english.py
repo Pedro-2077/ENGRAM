@@ -703,7 +703,8 @@ def _aud_text(db: Session, user: User, tid: int | None) -> int | None:
 
 def _aud_out(db: Session, a: EnAudio) -> dict:
     t = db.get(EnText, a.text_id) if a.text_id else None
-    return dict(id=a.id, name=a.name, url=media_mod.url(a.media_id), collection_id=a.collection_id, text_id=t.id if t else None,
+    m = db.get(media_mod.Media, a.media_id)
+    return dict(id=a.id, name=a.name, url=media_mod.url(a.media_id), size=m.size if m else 0, collection_id=a.collection_id, text_id=t.id if t else None,
                 text_title=t.title if t else "", ord=a.ord or 0, dur=a.dur or 0, pos=a.pos or 0, done=bool(a.done))
 
 

@@ -1,3 +1,6 @@
+import { isSaved, turmaKey } from "../downloads";
+import { useNet } from "../offline";
+import { DlMark } from "../DlButton";
 import { useEffect, useRef, useState } from "react";
 import { api, TPost, TWho } from "../api";
 import { Confirm, Dots, Ico } from "../components";
@@ -10,6 +13,7 @@ const Badge = ({ w }: { w: TWho }) => (w.role === "dono" || w.role === "lider" ?
 /** Mural da turma: avisos dos líderes (linha do tempo) e comentários de todo mundo. */
 export function Mural({ tid, lead, say, openItem }: { tid: number; lead: boolean; say: (m: string) => void; openItem: (id: number) => void }) {
   const { me } = useMe();
+  useNet();
   const [posts, setPosts] = useState<TPost[] | null>(null);
   const [err, setErr] = useState("");
   const [comp, setComp] = useState(false);
@@ -87,7 +91,7 @@ export function Mural({ tid, lead, say, openItem }: { tid: number; lead: boolean
             {p.text && <p className="tm-ptx">{p.text}</p>}
             {p.ref && (
               <button type="button" className="tm-ref" onClick={() => openItem(p.ref!.id)}>
-                <ItemIcon type={p.ref.type} /><span className="tm-rt"><b>{p.ref.title}</b>{p.ref.kind === "atv" ? <DueChip due={p.ref.due} /> : <span className="mu">{p.ref.meta}</span>}</span>
+                <ItemIcon type={p.ref.type} /><span className="tm-rt"><b>{p.ref.title}</b>{p.ref.kind === "atv" ? <DueChip due={p.ref.due} /> : <span className="mu">{p.ref.meta}{isSaved(turmaKey(p.ref.id)) && <DlMark m="ok" />}</span>}</span>
               </button>
             )}
             <div className="tm-cm">

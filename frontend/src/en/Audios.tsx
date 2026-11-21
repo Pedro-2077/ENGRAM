@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { api, EnAudio, EnCollection, EnText, uploadLesson } from "../api";
 import { Dots, Ico, IC } from "../components";
 import { fmt, lesson, LessonItem, useLesson } from "./lesson";
+import { AUD_NOT_SAVED, DlInfo, isSaved, mediaKey } from "../downloads";
+import { DlMark } from "../DlButton";
+import { isOffline, notify, useNet } from "../offline";
 
 export const PLAY = "M8 5v14l11-7z";
 const PAUSE = "M7 6h3v12H7z M14 6h3v12h-3z";
@@ -26,13 +29,27 @@ function useEsc(fn: () => void, off = false) {
   });
 }
 
+/** Sem internet, a fila só leva os áudios baixados. */
+export function playable<T extends { url: string }>(q: T[]): T[] { return isOffline() ? q.filter((x) => isSaved(mediaKey(x.url))) : q; }
+/** "Ouvir tudo": sem internet toca só os baixados; se nenhum, avisa. */
+export function playAll(q: LessonItem[]) {
+  const p = playable(q);
+  if (!p.length) { notify(AUD_NOT_SAVED); return; }
+  lesson.play(p, 0);
+}
+
 /** Uma linha de áudio: tocar/pausar, nome, duração, texto ligado e onde parou. */
-export function AudRow({ a, queue, order, menu }: {
+export function AudRow({ a, queue, order, menu, dl }: {
   a: EnAudio; queue: LessonItem[];
   order?: { first: boolean; last: boolean; up: () => void; down: () => void };
   menu: { label: string; sub?: string; danger?: boolean; onClick: () => void }[];
+  dl?: DlInfo;
 }) {
+  useNet();
   const ls = useLesson();
+  const key = mediaKey(a.url);
+  const saved = isSaved(key);
+  const blocked = isOffline() && !saved; // sem internet e não baixado: não dá para tocar
   const isCur = !!ls && ls.q[ls.i]?.id === a.id;
   const playing = isCur && ls!.on;
   const pos = isCur ? ls!.t : a.pos;
@@ -40,12 +57,15 @@ export function AudRow({ a, queue, order, menu }: {
   const heard = a.done || (!!dur && pos >= dur - 1);
   const play = () => {
     if (isCur) { lesson.toggle(); return; }
-    const i = queue.findIndex((x) => x.id === a.id);
-    lesson.play(queue, Math.max(0, i));
+    if (blocked) { notify(AUD_NOT_SAVED); return; }
+    const q = playable(queue);
+    const i = q.findIndex((x) => x.id === a.id);
+    lesson.play(q, Math.max(0, i));
   };
+  const m = dl ? dl.mark(key) : "";
   return (
     <div className="ex-li ap-row" role="listitem">
-      <button type="button" className={"ap-pl" + (isCur ? " on" : "")} aria-label={(playing ? "Pausar " : "Tocar ") + a.name} onClick={play}>
+      <button type="button" className={"ap-pl" + (isCur ? " on" : "") + (blocked ? " dimx" : "")} aria-label={(playing ? "Pausar " : "Tocar ") + a.name} onClick={play}>
         {isCur && ls!.loading ? <span className="spin" style={{ display: "inline-flex" }}><Ico d={SPIN} s={16} /></span> : <Ico d={playing ? PAUSE : PLAY} s={16} />}
       </button>
       <span className="ex-lt ap-lt">
@@ -53,6 +73,7 @@ export function AudRow({ a, queue, order, menu }: {
         <span className="mu ex-meta">
           {dur ? fmt(dur) : "--:--"} · {a.text_id ? <span className="ap-ln"><Ico d={LINK} s={12} />{a.text_title}</span> : "sem texto ligado"}
           {pos > 1 && (!dur || pos < dur - 1) && <> · parou em {fmt(pos)}</>}
+          {dl && <DlMark m={m} pct={dl.live?.curPct} size={dl.state === "nd" ? a.size : undefined} fresh={dl.state === "new" && !saved && !m} />}
         </span>
       </span>
       {order && (

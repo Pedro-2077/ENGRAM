@@ -55,6 +55,12 @@ export function useNotice(): Notice {
 export const NEEDS_NET = { title: "Isso precisa de internet por enquanto", text: "Dá para ver tudo o que está salvo. Fazer mudanças sem internet chega na próxima versão." };
 export const REVIEW_NEEDS_NET = { title: "Revisar precisa de internet por enquanto", text: "Dá para ver os cartões. Revisar sem internet chega na próxima versão." };
 
+/* ---------- ganchos para os arquivos baixados (downloads.ts) ---------- */
+type Hooks = { saved: (path: string, text: string) => void; forget: () => Promise<void>; afterSync: () => void };
+let hooks: Hooks = { saved: () => {}, forget: async () => {}, afterSync: () => {} };
+export function setFileHooks(h: Hooks) { hooks = h; }
+export { emit as notifyChange, uid as currentUid, authHeaders as authHeadersFor };
+
 /* ---------- de quem é o caderno ---------- */
 /** O caderno é separado por conta: quem entrar com outra conta no mesmo aparelho não vê o do outro. */
 export function setUser(id: number | null) {
@@ -69,6 +75,7 @@ export async function forgetDevice() {
   summary = null;
   savedAt = 0;
   try { if ("caches" in window) await caches.delete(CACHE); } catch { /* */ }
+  try { await hooks.forget(); } catch { /* */ }
 }
 
 const keyOf = (path: string) => new Request(location.origin + "/__caderno/" + (uid() || "anon") + "/api" + path);
@@ -77,8 +84,10 @@ async function save(path: string, res: Response) {
   if (!("caches" in window) || !uid()) return;
   try {
     const c = await caches.open(CACHE);
+    const text = await res.clone().text();
     await c.put(keyOf(path), res);
     remember(path);
+    hooks.saved(path, text);
   } catch { /* armazenamento cheio ou bloqueado: segue sem guardar */ }
 }
 async function load(path: string): Promise<Response | null> {
@@ -99,7 +108,7 @@ function remember(path: string) {
 function seen(): string[] { try { return JSON.parse(localStorage.getItem(SEEN) || "[]"); } catch { return []; } }
 
 /** Leituras que não devem ir para o caderno (dados da sessão e coisas que só valem na hora). */
-const SKIP = [/^\/auth\//, /^\/health/, /^\/media\//, /^\/settings\/ai/, /^\/turmas\/file\//, /^\/en\/words?\/peek/];
+const SKIP = [/^\/auth\//, /^\/health/, /^\/media\//, /^\/settings\/ai/, /^\/turmas\/file\//, /^\/turmas\/\d+\/items\/\d+\/open$/, /^\/en\/words?\/peek/];
 const cacheable = (path: string) => !SKIP.some((r) => r.test(path));
 
 export class OfflineError extends Error {}
@@ -334,6 +343,7 @@ export function syncNow(quiet = false): Promise<void> {
       summary = { counts, failed: nFail ? failed : [], nFail, total: prog.total, at: Date.now() };
       try { localStorage.setItem(SUM, JSON.stringify(summary)); } catch { /* */ }
       if (!nFail) markSaved();
+      hooks.afterSync(); // arquivos (imagens e áudios dos cartões, downloads) em segundo plano
       if (nFail) { set("falta"); return; }
       if (quiet && !shown) { if (state !== "online") set("online"); return; }
       set("ok");
