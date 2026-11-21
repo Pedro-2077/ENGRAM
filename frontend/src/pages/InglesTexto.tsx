@@ -21,7 +21,7 @@ const RATES: [number, string][] = [[1, "1x"], [0.75, "0,75x"], [0.5, "0,5x"]];
 const RKEY = "engram.en.rate";
 
 /** Revisão no leitor: só as frases que venceram (de um ou vários textos), na mesma tela de leitura. */
-export type RevCtx = { ids: number[]; pos: number; total: number; title: string; tr: TrPref; setTr: (t: TrPref) => void; onRated: (sid: number, r: number) => void; onEnd: () => void; onBack: () => void };
+export type RevCtx = { ids: number[]; pos: number; total: number; title: string; col?: string; tr: TrPref; setTr: (t: TrPref) => void; onRated: (sid: number, r: number) => void; onEnd: () => void; onBack: () => void };
 type Rng = { a: number; b: number; busy?: boolean; err?: string };
 type FindSt = { st: "ask" | "load" | "list" | "err"; sugs: ExSug[]; res: Record<string, "y" | "n" | "busy">; err?: string };
 const EYE = "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z";
@@ -446,7 +446,7 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
     card = (
       <div className="panel card-face en-card" style={{ position: "relative" }}>
         <button className="more boxed en-edit" aria-label="Editar esta frase" title="Editar esta frase" onClick={() => { pl.stop(); setPop(null); go(`/ingles/texto/${id}/editar/${i}`); }}><Ico d={IC.ed} s={17} /></button>
-        {rv && <span className="en-src"><Ico d={FOLD} s={13} />{text.title} · frase {s.idx + 1}</span>}
+        {rv && <span className="en-src"><Ico d={FOLD} s={13} /><span>{rv.col && <><b className="en-srcc">{rv.col}</b> · </>}{text.title} · frase {s.idx + 1}</span></span>}
         <div className="en-sent" lang="en">
           {tokens.map((t, k) => {
             const xk = exAt(k);
