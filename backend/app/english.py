@@ -8,7 +8,7 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
 from sqlalchemy.exc import IntegrityError
@@ -1178,9 +1178,10 @@ class SentPatch(BaseModel):
 
 
 @router.patch("/sentences/{sid}")
-def sentence_edit(sid: int, body: SentPatch, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def sentence_edit(sid: int, body: SentPatch, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Corrige o inglês, a tradução e/ou o áudio da frase."""
     s, _ = _own_sentence(db, user, sid)
+    review_guard.edited(s, request)
     old_aud = s.aud
     if body.en is not None:
         en = re.sub(r"\s+", " ", body.en).strip()
@@ -1706,9 +1707,10 @@ def _span_ok(s: EnSentence, body: SpanIn) -> None:
 
 
 @router.post("/sentences/{sid}/bold")
-def sentence_bold(sid: int, body: SpanIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def sentence_bold(sid: int, body: SpanIn, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Liga ou desliga o negrito no trecho: se tudo já está em negrito, tira; senão, põe em todas as palavras."""
     s, t = _own_sentence(db, user, sid)
+    review_guard.edited(s, request)
     _span_ok(s, body)
     have = {m.a: m for m in db.scalars(select(EnMark).where(EnMark.sentence_id == s.id, EnMark.user_id == user.id, EnMark.kind == "b")).all()}
     span = range(body.a, body.b + 1)
@@ -1730,9 +1732,10 @@ def _save_expression(db: Session, user: User, s: EnSentence, text: str, meaning:
 
 
 @router.post("/sentences/{sid}/expression")
-def sentence_expression(sid: int, body: SpanIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def sentence_expression(sid: int, body: SpanIn, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Marca o trecho como expressão. O sentido vem do que já foi buscado no trecho ou, se não tiver, da IA (com a tradução da frase)."""
     s, t = _own_sentence(db, user, sid)
+    review_guard.edited(s, request)
     _span_ok(s, body)
     if body.a == body.b:
         raise HTTPException(422, "Uma expressão tem pelo menos duas palavras: toque em outra palavra para pegar o trecho.")
@@ -1762,9 +1765,10 @@ def sentence_expression(sid: int, body: SpanIn, db: Session = Depends(get_db), u
 
 
 @router.patch("/sentences/{sid}/expression")
-def sentence_expression_edit(sid: int, body: SpanIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def sentence_expression_edit(sid: int, body: SpanIn, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Corrige o sentido de uma expressão já marcada (aba Destaques do Editar texto). O cartão dela em Palavras acompanha."""
     s, _ = _own_sentence(db, user, sid)
+    review_guard.edited(s, request)
     m = db.scalar(select(EnMark).where(EnMark.sentence_id == s.id, EnMark.user_id == user.id, EnMark.kind == "x", EnMark.a == body.a, EnMark.b == body.b))
     if m is None:
         raise HTTPException(404, "Essa expressão não está mais marcada nesta frase.")
@@ -1782,9 +1786,10 @@ def sentence_expression_edit(sid: int, body: SpanIn, db: Session = Depends(get_d
 
 
 @router.delete("/sentences/{sid}/expression")
-def sentence_expression_off(sid: int, a: int, b: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def sentence_expression_off(sid: int, a: int, b: int, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Desmarca a expressão (o cartão dela em Palavras continua: você apaga lá se quiser)."""
     s, _ = _own_sentence(db, user, sid)
+    review_guard.edited(s, request)
     db.query(EnMark).filter(EnMark.sentence_id == s.id, EnMark.user_id == user.id, EnMark.kind == "x", EnMark.a == a, EnMark.b == b).delete()
     db.commit()
     return _marks_of(db, user.id, [s]).get(str(s.id), {"bold": [], "ex": []})

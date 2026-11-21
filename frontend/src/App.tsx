@@ -101,6 +101,9 @@ function useMe2(logged: boolean) {
 }
 
 export function App() {
+  // uma edição feita sem internet não entrou (mudada depois em outro aparelho): a tela volta a mostrar o que vale
+  const [dataKey, setDataKey] = useState(0);
+  useEffect(() => { const f = () => setDataKey((k) => k + 1); window.addEventListener("engram:recarregar", f); return () => window.removeEventListener("engram:recarregar", f); }, []);
   const [logged, setLogged] = useState(!!auth.token);
   const [resetT, setResetT] = useState(() => new URLSearchParams(window.location.search).get("senha") || ""); // link do e-mail "Esqueci a senha"
   const [confirmT, setConfirmT] = useState(() => new URLSearchParams(window.location.search).get("confirmar") || ""); // link do e-mail "Confirmar e-mail"
@@ -188,7 +191,7 @@ export function App() {
           <button className={"themeic" + (route.name === "config" ? " on" : "")} style={{ marginLeft: "auto" }} onClick={() => go("/config")} title="Configurações" aria-label="Configurações"><Ico d={GEAR} /></button>
         </header>
         <main className={"main" + (wide ? " wide" : "")}>
-          <div className={"page" + (wide ? " wide" : "")}>
+          <div key={dataKey} className={"page" + (wide ? " wide" : "")}>
             <EmailBar me={me} hide={route.name === "turmas" || route.name === "turma" || (route.name === "config" && route.area === "duas")} />
             {route.name === "hoje" && <Today />}
             {route.name === "materias" && <Materias />}

@@ -3,11 +3,11 @@ que usam só as fontes marcadas, com citação da fonte."""
 import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from . import ai, rich, schemas
+from . import ai, review_guard, rich, schemas
 from . import media as media_mod
 from .config import settings
 from .db import get_db
@@ -389,9 +389,10 @@ def _own_card(db: Session, user: User, cid: int) -> Flashcard:
 
 
 @router.patch("/cards/{cid}", response_model=schemas.CardOut)
-def card_edit(cid: int, body: schemas.CardPatch, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def card_edit(cid: int, body: schemas.CardPatch, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Edita o texto; o progresso de revisão (data, intervalo, acertos) continua igual."""
     c = _own_card(db, user, cid)
+    review_guard.edited(c, request)
     if body.front is not None or body.front_html is not None:
         c.front, c.front_html = _side(body.front, body.front_html)
     if body.back is not None or body.back_html is not None:
@@ -415,8 +416,9 @@ def card_edit(cid: int, body: schemas.CardPatch, db: Session = Depends(get_db), 
 
 
 @router.delete("/cards/{cid}")
-def card_delete(cid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def card_delete(cid: int, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
     c = _own_card(db, user, cid)
+    review_guard.edited(c, request)
     old = set(json.loads(c.media_json or "{}").values())
     db.delete(c)
     db.commit()
@@ -519,10 +521,11 @@ def question_create(mid: int, body: schemas.QuestionIn, db: Session = Depends(ge
 
 
 @router.patch("/questions/{qid}", response_model=schemas.QuestionFull)
-def question_edit(qid: int, body: schemas.QuestionIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def question_edit(qid: int, body: schemas.QuestionIn, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Edita o texto; o histórico de respostas e o Caderno de erros continuam."""
     from .routes import _own_question
     q = _own_question(db, user, qid)
+    review_guard.edited(q, request)
     stem, opts = _q_clean(body)
     q.stem, q.options_json, q.correct = stem, json.dumps(opts, ensure_ascii=False), body.correct
     q.explanation, q.topic = body.explanation.strip()[:4000], body.topic.strip()[:255]
@@ -534,9 +537,10 @@ def question_edit(qid: int, body: schemas.QuestionIn, db: Session = Depends(get_
 
 
 @router.delete("/questions/{qid}")
-def question_delete(qid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def question_delete(qid: int, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
     from .routes import _own_question
     q = _own_question(db, user, qid)
+    review_guard.edited(q, request)
     db.execute(delete(Attempt).where(Attempt.question_id == qid))
     db.delete(q)
     db.commit()

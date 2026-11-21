@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isOffline, MEDIA_NEEDS_NET, notify, useNet } from "../offline";
 import { MediaRef, uploadMedia } from "../api";
 import { Ico, IC } from "../components";
 import { AudioPlayer, mmss } from "./CardMedia";
@@ -32,6 +33,8 @@ export function RichField({ label, html, onHtml, media, onMedia, placeholder, au
   label: string; html: string; onHtml: (h: string) => void; media: SideMedia; onMedia: (m: SideMedia) => void;
   placeholder: string; autoFocus?: boolean; onBusy?: (b: boolean) => void;
 }) {
+  useNet();
+  const off = isOffline(); // sem internet: imagem e áudio novos esperam a internet
   const ed = useRef<HTMLDivElement>(null);
   const imgIn = useRef<HTMLInputElement>(null);
   const audIn = useRef<HTMLInputElement>(null);
@@ -284,9 +287,9 @@ export function RichField({ label, html, onHtml, media, onMedia, placeholder, au
             )}
           </span>
           <span className="tbs" />
-          <button type="button" className="tb" disabled={busy} title="Adicionar imagem: escolha, cole (Ctrl+V) ou arraste. Até 5 MB." aria-label="Adicionar imagem" onClick={() => imgIn.current?.click()}><Ico d={IMGI} s={16} /><span className="tbl">Imagem</span></button>
+          <button type="button" className={"tb" + (off ? " dimx" : "")} disabled={busy} title={off ? "Adicionar imagem precisa de internet" : "Adicionar imagem: escolha, cole (Ctrl+V) ou arraste. Até 5 MB."} aria-label="Adicionar imagem" onClick={() => (off ? notify(MEDIA_NEEDS_NET) : imgIn.current?.click())}><Ico d={IMGI} s={16} /><span className="tbl">Imagem</span></button>
           <span style={{ position: "relative", display: "inline-flex" }}>
-            <button type="button" className="tb rtb-open" disabled={busy} title="Adicionar áudio" aria-label="Adicionar áudio" aria-haspopup="menu" aria-expanded={menu === "aud"} onClick={() => setMenu(menu === "aud" ? "" : "aud")}><Ico d={MIC} s={16} /><span className="tbl">Áudio</span></button>
+            <button type="button" className={"tb rtb-open" + (off ? " dimx" : "")} disabled={busy} title={off ? "Adicionar áudio precisa de internet" : "Adicionar áudio"} aria-label="Adicionar áudio" aria-haspopup="menu" aria-expanded={menu === "aud"} onClick={() => (off ? notify(MEDIA_NEEDS_NET) : setMenu(menu === "aud" ? "" : "aud"))}><Ico d={MIC} s={16} /><span className="tbl">Áudio</span></button>
             {menu === "aud" && (
               <div className="apop rtb-pop" role="menu" aria-label="Adicionar áudio">
                 <button type="button" role="menuitem" onClick={startRec}><Ico d={MIC} s={16} /><span>Gravar agora<small>Usa o microfone deste aparelho (até 2 min)</small></span></button>

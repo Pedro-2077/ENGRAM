@@ -1,4 +1,6 @@
 import { RichField, SideMedia } from "../cards/RichField";
+import { pendingEdit, usePending } from "../offline";
+import { OfflineEditNote, UpChip } from "../OfflineBits";
 import { PreviewData, PreviewDialog, PreviewFace } from "../cards/Preview";
 import { Dropdown } from "../cards/Dropdown";
 import { cardHtml, htmlToText } from "../cards/rich";
@@ -24,6 +26,7 @@ export function dueText(c: Card): string {
 
 /** Cartões da matéria: revisar (tela principal) e gerenciar (ver todos, criar, editar, apagar, gerar com IA). */
 export function CartoesTool({ m, onExit }: { m: MateriaDetail; onExit: () => void }) {
+  usePending(); // a etiqueta "Esperando para subir" some quando a mudança sobe
   const id = m.id;
   const [view, setView] = useState<"rev" | "all">("rev");
   const [cards, setCards] = useState<Card[] | null>(null);
@@ -210,6 +213,7 @@ export function CartoesTool({ m, onExit }: { m: MateriaDetail; onExit: () => voi
                   {c.origin === "manual" && <span className="badge">Manual</span>}
                   {c.topic && <span>{c.topic}</span>}
                   <span>{dueText(c)}</span>
+                  {pendingEdit("card", c.id) && <UpChip />}
                 </span>
               </div>
               <Dots label={"Ações do cartão: " + c.front.slice(0, 40)} items={[
@@ -293,6 +297,7 @@ export function Editor({ m, en, card, onClose, onSaved }: { m?: MateriaDetail; e
         </div>
         <p className="mu" style={{ fontSize: 13 }}>{card ? "Editar não zera o progresso de revisão. " : ""}Sem fonte, o cartão aparece sempre.</p></>}
         {en && card && <p className="mu" style={{ fontSize: 13 }}>Editar não zera o progresso de revisão.</p>}
+        <OfflineEditNote />
         {err && <p className="err" role="alert">{err}</p>}
         </div>
         <div className="df"><div className="cm-btns">

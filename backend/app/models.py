@@ -130,6 +130,7 @@ class Flashcard(Base):
     back_html: Mapped[str] = mapped_column(Text, default="")
     media_json: Mapped[str] = mapped_column(Text, default="{}")  # {"img_f": id, "img_b": id, "aud_f": id, "aud_b": id}
     deck: Mapped[str] = mapped_column(String(4), default="")  # "" = matéria/fonte | "en" = Palavras do Inglês (topic = frase de exemplo)
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # última edição do texto (vale a mais recente)
     # revisão espaçada
     ease: Mapped[float] = mapped_column(Float, default=2.5)
     interval_days: Mapped[int] = mapped_column(Integer, default=0)
@@ -155,6 +156,7 @@ class Question(Base):
     correct: Mapped[int] = mapped_column(Integer)  # índice 0..3
     explanation: Mapped[str] = mapped_column(Text, default="")
     origin: Mapped[str] = mapped_column(String(10), default="ia")  # ia | manual
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # última edição do texto (vale a mais recente)
     # caderno de erros: última resposta errada e ainda não dominada
     in_notebook: Mapped[bool] = mapped_column(default=False, index=True)
     mastered: Mapped[bool] = mapped_column(default=False)
@@ -300,6 +302,7 @@ class EnSentence(Base):
     aud: Mapped[str] = mapped_column(String(32), default="")  # áudio que a pessoa colocou na frase (id em Media); vazio = voz automática
     map_json: Mapped[str] = mapped_column(Text, default="{}")  # mapeamento: {"terms": [{"e": [i..], "p": [j..]}], "times": [seg por palavra do inglês]}
     par: Mapped[bool] = mapped_column(Boolean, default=False)  # esta frase começa um parágrafo (usado pelo modo "Só inglês")
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # última edição do texto (vale a mais recente)
 
 
 class EnDict(Base):

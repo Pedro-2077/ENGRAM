@@ -35,10 +35,10 @@ def migrate() -> None:
         "sources": [("organized_json", "TEXT NOT NULL DEFAULT ''"), ("materia_id", "INTEGER" + ref % "SET NULL"), ("selected", f"BOOLEAN NOT NULL DEFAULT {true_}")],
         "flashcards": [("materia_id", "INTEGER" + ref % "CASCADE"), ("src_json", "TEXT NOT NULL DEFAULT '[]'"),
                        ("front_html", "TEXT NOT NULL DEFAULT ''"), ("back_html", "TEXT NOT NULL DEFAULT ''"), ("media_json", "TEXT NOT NULL DEFAULT '{}'"),
-                       ("origin", "VARCHAR(10) NOT NULL DEFAULT 'ia'"), ("deck", "VARCHAR(4) NOT NULL DEFAULT ''")],
+                       ("origin", "VARCHAR(10) NOT NULL DEFAULT 'ia'"), ("deck", "VARCHAR(4) NOT NULL DEFAULT ''"), ("edited_at", "TIMESTAMP WITH TIME ZONE" if pg else "DATETIME")],
         "questions": [("materia_id", "INTEGER" + ref % "CASCADE"), ("kind", "VARCHAR(10) NOT NULL DEFAULT 'pratica'"),
                       ("src_json", "TEXT NOT NULL DEFAULT '[]'"), ("cite", "TEXT NOT NULL DEFAULT ''"),
-                      ("origin", "VARCHAR(10) NOT NULL DEFAULT 'ia'")],
+                      ("origin", "VARCHAR(10) NOT NULL DEFAULT 'ia'"), ("edited_at", "TIMESTAMP WITH TIME ZONE" if pg else "DATETIME")],
         "essays": [("materia_id", "INTEGER" + ref % "CASCADE"), ("kind", "VARCHAR(10) NOT NULL DEFAULT 'pratica'"),
                    ("src_json", "TEXT NOT NULL DEFAULT '{}'"),
                    ("origin", "VARCHAR(10) NOT NULL DEFAULT 'ia'")],
@@ -46,7 +46,7 @@ def migrate() -> None:
     if insp.has_table("en_texts"):
         adds["en_texts"] = [("undo_json", "TEXT NOT NULL DEFAULT ''"), ("collection_id", "INTEGER REFERENCES en_collections(id) ON DELETE SET NULL"), ("ord", "INTEGER NOT NULL DEFAULT 0")]
     if insp.has_table("en_sentences"):
-        adds["en_sentences"] = [("aud", "VARCHAR(32) NOT NULL DEFAULT ''"), ("map_json", "TEXT NOT NULL DEFAULT '{}'"), ("par", f"BOOLEAN NOT NULL DEFAULT {'FALSE' if pg else '0'}")]
+        adds["en_sentences"] = [("aud", "VARCHAR(32) NOT NULL DEFAULT ''"), ("map_json", "TEXT NOT NULL DEFAULT '{}'"), ("par", f"BOOLEAN NOT NULL DEFAULT {'FALSE' if pg else '0'}"), ("edited_at", "TIMESTAMP WITH TIME ZONE" if pg else "DATETIME")]
     if insp.has_table("turma_posts"):
         adds["turma_posts"] = [("item_id", "INTEGER REFERENCES turma_items(id) ON DELETE CASCADE")]
     if insp.has_table("turma_items"):

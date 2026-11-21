@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { isOffline, pendingEdit, usePending } from "../offline";
+import { UP_ICON, UpChip } from "../OfflineBits";
 import { api, EnSentence, EnText, MediaRef } from "../api";
 import { Confirm, Ico, IC } from "../components";
 import { go } from "../router";
@@ -70,6 +72,7 @@ function useMq(q: string) {
 
 /** Editar texto: todas as frases numa tela. À esquerda a lista, à direita a frase escolhida (no celular, lista e depois a frase). Salva sozinho. */
 export function InglesEditar({ id, idx, des }: { id: number; idx: number; des?: boolean }) {
+  usePending(); // etiqueta "Esperando para subir" e o "Salvo neste aparelho"
   const mob = useMq("(max-width: 600px)");
   const [text, setText] = useState<EnText | null>(null);
   const [sents, setSents] = useState<EnSentence[] | null>(null);
@@ -247,7 +250,10 @@ export function InglesEditar({ id, idx, des }: { id: number; idx: number; des?: 
   const shown = sents.map((x, i) => ({ x, i })).filter(({ x }) => fl(x));
   const ew = s.en.split(/\s+/).filter(Boolean), pw = s.pt.split(/\s+/).filter(Boolean);
   const isDet = !mob || mv === "det";
-  const saveTxt = save === "saving" ? "Salvando..." : save === "saved" ? "✓ Salvo" : save === "err" ? "Não salvou" : "Salva sozinho";
+  const upSel = isOffline() || pendingEdit("sent", s.id); // sem internet: fica no aparelho e sobe depois
+  const saveTxt = save === "saving" ? "Salvando..." : upSel && save !== "err" ? "Salvo neste aparelho" : save === "saved" ? "✓ Salvo" : save === "err" ? "Não salvou" : "Salva sozinho";
+  const svCls = "ex-sv" + (upSel && save !== "err" && save !== "saving" ? " up" : save === "saved" ? " ok" : save === "err" ? " er" : "");
+  const svIc = upSel && save !== "err" && save !== "saving" ? <Ico d={UP_ICON} s={14} /> : null;
 
   const list = (
     <div className="ex-list" role="list">
@@ -257,7 +263,8 @@ export function InglesEditar({ id, idx, des }: { id: number; idx: number; des?: 
             <button type="button" className="ex-main" aria-current={i === sel} onClick={() => goTo(i)}>
               <span className="ex-n">{i + 1}</span>
               <span className="ex-tx"><span className="ex-en" lang="en">{x.en}</span>
-                {x.pt ? <span className="ex-pt">{x.pt}</span> : <span className="ex-pt warn"><Ico d={WARN} s={12} />Sem tradução</span>}</span>
+                {x.pt ? <span className="ex-pt">{x.pt}</span> : <span className="ex-pt warn"><Ico d={WARN} s={12} />Sem tradução</span>}
+                {pendingEdit("sent", x.id) && <span className="ex-upc"><UpChip /></span>}</span>
               <span className="ex-ic">{x.aud && <span className="ex-b" tabIndex={0} aria-label={has(x.times) ? "Tem áudio seu, com as palavras marcadas" : "Tem áudio seu"} data-tip={has(x.times) ? "Tem áudio seu, com as palavras marcadas" : "Tem áudio seu (palavras ainda não conferidas)"}><Ico d={MIC} s={13} /></span>}{x.terms.length > 0 && <span className="ex-b" tabIndex={0} data-tip={`${x.terms.length} ${x.terms.length === 1 ? "palavra ligada" : "palavras ligadas"} à tradução`} aria-label={`${x.terms.length} palavras ligadas`}><Ico d={LINK} s={13} />{x.terms.length}</span>}{(() => { const c = nMk(x); return <>{c.b > 0 && <span className="ex-b hdb" tabIndex={0} data-tip={c.b === 1 ? "1 negrito" : c.b + " negritos"} aria-label={c.b + " negritos"}><Ico d={BOLD} s={12} />{c.b}</span>}{c.x > 0 && <span className="ex-b hdx" tabIndex={0} data-tip={c.x === 1 ? "1 expressão" : c.x + " expressões"} aria-label={c.x + " expressões"}><Ico d={HLIC} s={12} />{c.x}</span>}</>; })()}</span>
             </button>
             <span className="ex-mw">
@@ -292,12 +299,12 @@ export function InglesEditar({ id, idx, des }: { id: number; idx: number; des?: 
 
   const detail = (
     <section className="panel ex-det" aria-label="Frase escolhida">
-      {mob && <div className="ex-mh"><button type="button" className="lk ex-bk" onClick={async () => { await flush(); setMv("list"); setSplit(null); setAdd(null); }}><Ico d={IC.chL} s={16} />Todas as frases</button><span className={"ex-sv" + (save === "saved" ? " ok" : save === "err" ? " er" : "")} role="status">{saveTxt}</span></div>}
+      {mob && <div className="ex-mh"><button type="button" className="lk ex-bk" onClick={async () => { await flush(); setMv("list"); setSplit(null); setAdd(null); }}><Ico d={IC.chL} s={16} />Todas as frases</button><span className={svCls} role="status">{svIc}{saveTxt}</span></div>}
       {add === null && <div className="ex-dh">
         <button type="button" className="more boxed" aria-label="Frase anterior" disabled={sel === 0 || m.running} onClick={() => goTo(sel - 1)}><Ico d={IC.chL} s={18} /></button>
         <span className="mono">FRASE {sel + 1} DE {n}</span>
         <button type="button" className="more boxed" aria-label="Próxima frase" disabled={sel >= n - 1 || m.running} onClick={() => goTo(sel + 1)}><Ico d={IC.chR} s={18} /></button>
-        {!mob && <span className={"ex-sv" + (save === "saved" ? " ok" : save === "err" ? " er" : "")} role="status">{saveTxt}</span>}
+        {!mob && <span className={svCls} role="status">{svIc}{saveTxt}</span>}
       </div>}
       {save === "err" && saveErr && <div className="en-er" role="alert"><Ico d={WARN} s={16} /><div>{saveErr}</div><button className="btn2" onClick={flush}>Tentar de novo</button></div>}
       {add !== null ? (

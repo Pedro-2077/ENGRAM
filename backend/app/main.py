@@ -61,6 +61,30 @@ async def ai_used_header(request, call_next):
     if run:
         resp.headers["X-AI-Used"] = _json.dumps(run, ensure_ascii=True, separators=(",", ":"))
     return resp
+
+
+@app.middleware("http")
+async def offline_once(request, call_next):
+    """Mudança feita sem internet (cabeçalho X-Offline-Op): se o aparelho reenviar a mesma, não faz de novo."""
+    op = (request.headers.get("x-offline-op") or "")[:40]
+    if not op or request.method == "GET":
+        return await call_next(request)
+    from fastapi.responses import JSONResponse
+    from datetime import datetime, timezone
+    with SessionLocal() as db:
+        if db.get(review_guard.OfflineOp, op) is not None:
+            return JSONResponse({"ok": True, "dup": True})
+    resp = await call_next(request)
+    if resp.status_code < 500:
+        with SessionLocal() as db:
+            try:
+                db.add(review_guard.OfflineOp(op_id=op, user_id=0, at=datetime.now(timezone.utc)))
+                db.commit()
+            except Exception:
+                db.rollback()
+    return resp
+
+
 app.include_router(router)
 app.include_router(accounts_router)
 app.include_router(materias_router)

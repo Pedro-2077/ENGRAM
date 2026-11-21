@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { AUDIO_NEEDS_NET, isOffline, notify, useNet } from "../offline";
 import { MediaRef, uploadMedia } from "../api";
 import { Ico } from "../components";
 import { AudioPlayer, mmss } from "./CardMedia";
@@ -12,6 +13,7 @@ const LIM = 10 * 1024 * 1024;
 
 /** Campo de áudio (gravar agora ou enviar arquivo), igual ao do editor de cartão. */
 export function AudioField({ value, onChange, onBusy, hint }: { value?: MediaRef; onChange: (v?: MediaRef) => void; onBusy?: (b: boolean) => void; hint?: string }) {
+  useNet();
   const [menu, setMenu] = useState(false);
   const [rec, setRec] = useState<{ t: number; lv: number[] } | null>(null);
   const [up, setUp] = useState<number | null>(null);
@@ -90,7 +92,7 @@ export function AudioField({ value, onChange, onBusy, hint }: { value?: MediaRef
         ) : (
           <>
             <span style={{ position: "relative", display: "inline-flex" }}>
-              <button type="button" className="btn2 en-ab" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><Ico d={MIC} s={16} />Adicionar áudio</button>
+              <button type="button" className={"btn2 en-ab" + (isOffline() ? " dimx" : "")} aria-haspopup="menu" aria-expanded={menu} onClick={() => (isOffline() ? notify(AUDIO_NEEDS_NET) : setMenu(!menu))}><Ico d={MIC} s={16} />Adicionar áudio</button>
               {menu && (
                 <div className="apop rtb-pop en-apop" role="menu" aria-label="Adicionar áudio">
                   <button type="button" role="menuitem" onClick={startRec}><Ico d={MIC} s={16} /><span>Gravar agora<small>Usa o microfone deste aparelho (até 2 min)</small></span></button>
@@ -98,7 +100,7 @@ export function AudioField({ value, onChange, onBusy, hint }: { value?: MediaRef
                 </div>
               )}
             </span>
-            {hint && <span className="mu en-ah">{hint}</span>}
+            {(hint || isOffline()) && <span className="mu en-ah">{isOffline() ? "Adicionar áudio precisa de internet. " : ""}{hint}</span>}
           </>
         )}
       </div>

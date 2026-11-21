@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { pendingEdit, usePending } from "../offline";
+import { OfflineEditNote, UpChip } from "../OfflineBits";
 import { AiUsed, Answer, api, Level, MateriaDetail, Question, QuestionFull } from "../api";
 import { Fail, toFail } from "../aiError";
 import { go } from "../router";
@@ -19,6 +21,7 @@ function status(q: QuestionFull): { t: string; cls: string } {
 
 /** Questões da matéria: praticar (tela principal) e gerenciar (ver todas, criar, editar, apagar, gerar com IA). */
 export function QuestoesTool({ m }: { m: MateriaDetail }) {
+  usePending();
   const id = m.id;
   const [view, setView] = useState<"prat" | "all">("prat");
   const [all, setAll] = useState<QuestionFull[] | null>(null);
@@ -208,6 +211,7 @@ export function QuestoesTool({ m }: { m: MateriaDetail }) {
                     {x.origin === "manual" && <span className="badge">Manual</span>}
                     {x.topic && <span>{x.topic}</span>}
                     <span style={st.cls ? { color: st.cls === "ok" ? "var(--ok)" : "var(--dg)" } : undefined}>{st.t}</span>
+                    {pendingEdit("q", x.id) && <UpChip />}
                   </span>
                 </div>
                 <Dots label={"Ações da questão: " + x.stem.slice(0, 40)} items={[
@@ -346,6 +350,7 @@ function Editor({ m, item, onClose, onSaved }: { m: MateriaDetail; item: Questio
           </select>
         </label>
         <p className="mu" style={{ fontSize: 13, lineHeight: 1.5 }}>{item ? `O seu histórico é mantido (${item.tries === 0 ? "nunca respondida" : `respondida ${plural(item.tries, "vez", "vezes")}, ${plural(item.hits, "acerto", "acertos")}`}). Se trocar a alternativa certa, as respostas antigas continuam como foram. ` : ""}Sem fonte, a questão aparece sempre.</p>
+        <OfflineEditNote what="a questão" />
         {err && <p className="err" role="alert">{err}</p>}
         <div className="cm-btns">
           <button className="btn2" onClick={onClose} disabled={busy}>Cancelar</button>

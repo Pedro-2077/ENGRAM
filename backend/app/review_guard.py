@@ -79,6 +79,27 @@ def when(c, at: datetime | None) -> datetime:
     return max(at, last) if last else at
 
 
+def edited(item, request) -> None:
+    """Edição de texto (cartão, questão, frase): vale a mais recente.
+    Feita sem internet, chega depois com a hora do aparelho (cabeçalho X-Offline-At). Se o item foi mudado
+    depois disso (em outro aparelho), a edição antiga não entra (409). Senão, anota a hora da edição."""
+    from fastapi import HTTPException
+    now = datetime.now(timezone.utc)
+    raw = request.headers.get("x-offline-at") if request is not None else None
+    at = None
+    if raw:
+        try:
+            at = _aware(datetime.fromisoformat(raw.replace("Z", "+00:00")))
+        except ValueError:
+            at = None
+    if at is None or at > now or (now - at).days > MAX_OFFLINE_DAYS:
+        at = now
+    last = _aware(getattr(item, "edited_at", None))
+    if raw and last and last > at:
+        raise HTTPException(409, "Isso foi mudado depois em outro aparelho: vale a mudança mais recente.")
+    item.edited_at = at
+
+
 def seen_op(db: Session, uid: int, op: str) -> bool:
     """True se essa revisão sem internet já tinha chegado antes; senão anota e devolve False."""
     if not op:

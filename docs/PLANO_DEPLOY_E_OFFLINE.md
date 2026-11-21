@@ -166,7 +166,11 @@ Peças técnicas:
        **Saber se está tudo salvo:** a sincronização conta o que tentou e o que conseguiu (nuvem girando com
        "X de Y" ao clicar, verde quando tudo salvo, amarela "Faltou salvar" com o nome do que faltou) e a tela
        **Configurações › Usar sem internet** mostra a situação, o que está guardado e "Salvar tudo agora".
-3. [ ] **Editar offline** (cartões, questões, frases), com a regra de conflito.
+3. [x] **Editar offline** (20/11/2026, mockup "Offline 3" aprovado): criar, editar e apagar cartões e questões; mudar
+       inglês, tradução, negrito e expressões das frases. Vai para o bloquinho (etiqueta "Esperando para subir"); sobe
+       com a hora do aparelho (X-Offline-At) e um número único (X-Offline-Op, não repete). Vale a mais recente: se o item
+       foi mudado depois em outro aparelho (coluna edited_at), a edição antiga não entra (409) e aparece o recado.
+       Imagem e áudio novos continuam precisando de internet. Responder questões sem internet: fica para depois.
 4. [x] **"Baixar para usar offline"** (20/11/2026, mockup "Offline 4" aprovado; feita antes da 3): `frontend/src/downloads.ts`
        guarda os arquivos na gaveta `engram-arquivos-v1` pela etiqueta fixa; `public/sw-arquivos.js` (no service worker)
        entrega de lá, com ou sem internet (recorta o pedaço pedido do áudio). Leves (imagens e áudios dos cartões,

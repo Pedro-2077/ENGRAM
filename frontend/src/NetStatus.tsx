@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
-import { notify, savedLabel, syncNow, useNet, useNotice, usePending, useProgress, useSummary } from "./offline";
+import { notify, pendingCounts, savedLabel, syncNow, useNet, useNotice, usePending, useProgress, useSummary } from "./offline";
 
 const OFF = "M3 3l18 18 M8.6 8.7A5 5 0 0 0 7 18h10.5 M20.5 16.6A4 4 0 0 0 17.5 11h-.7A6 6 0 0 0 11 6.1";
 const CLOUD = "M7 18.5h10.5a4.25 4.25 0 0 0 .2-8.5h-.6A6 6 0 0 0 5.6 11.2 3.7 3.7 0 0 0 7 18.5z";
 const SPIN = "M21 12a9 9 0 1 1-6.2-8.6";
 const CHK = "M5 12.5l4.5 4.5L19 7.5";
-const CLK = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2";
 const NOAI = "M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z M4 4l16 16";
 const X = "M6 6l12 12 M18 6 6 18";
 const UP = "M12 16V5 M7.5 9.5L12 5l4.5 4.5 M5 19h14";
 const ALR = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 8v5 M12 16v.01";
+const IMG = "M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4 M15.5 9.5v.01";
 
 function I({ d, s = 20, spin }: { d: string; s?: number; spin?: boolean }) {
   return (
@@ -20,12 +20,19 @@ function I({ d, s = 20, spin }: { d: string; s?: number; spin?: boolean }) {
 }
 
 const rev = (n: number) => (n === 1 ? "1 revisão" : n + " revisões");
+const edi = (n: number) => (n === 1 ? "1 edição" : n + " edições");
+/** "2 revisões e 1 edição" (o que está no bloquinho). */
+function what(): string {
+  const c = pendingCounts();
+  return [c.rev ? rev(c.rev) : "", c.edit ? edi(c.edit) : ""].filter(Boolean).join(" e ") || rev(0);
+}
+const one = () => { const c = pendingCounts(); return c.rev + c.edit === 1; };
 
 /** Texto do ícone (aparece ao passar o mouse) para cada estado. */
 function label(state: string, n: number, done: number, total: number, nFail: number): string {
-  if (state === "off") return n ? `Sem internet · ${rev(n)} esperando para subir` : "Sem internet";
-  if (state === "erro") return n ? `Não sincronizou · suas ${rev(n)} continuam guardadas · tocar para tentar de novo` : "Não sincronizou · tocar para tentar de novo";
-  if (state === "sinc") return n ? `Enviando ${rev(n)}…` : "Sincronizando…";
+  if (state === "off") return n ? `Sem internet · ${what()} esperando para subir` : "Sem internet";
+  if (state === "erro") return n ? `Não sincronizou · ${what()} continuam guardadas · tocar para tentar de novo` : "Não sincronizou · tocar para tentar de novo";
+  if (state === "sinc") return n ? `Enviando ${what()}…` : "Sincronizando…";
   if (state === "prep") return `Preparando para usar sem internet… ${done} de ${total}`;
   if (state === "falta") return `Faltou salvar ${nFail} de ${total} itens · tocar para ver`;
   return "Pronto para usar sem internet";
@@ -95,9 +102,9 @@ export function NetPop({ open, onClose, rail }: { open: boolean; onClose: () => 
       <h3><I d={OFF} s={18} />Sem internet</h3>
       <p>{when ? <>Você está vendo o que ficou salvo neste aparelho <b>{when}</b>.</> : <>Você está vendo o que ficou salvo neste aparelho.</>}</p>
       <ul>
-        {n > 0 && <li className="u"><I d={UP} s={16} /><span><b>{rev(n)} esperando para subir.</b> Sobem sozinhas quando a internet voltar.</span></li>}
-        <li className="y"><I d={CHK} s={16} /><span><b>Dá para ver e revisar:</b> cartões e frases do inglês.</span></li>
-        <li className="s"><I d={CLK} s={16} /><span><b>Editar sem internet:</b> chega na próxima versão.</span></li>
+        {n > 0 && <li className="u"><I d={UP} s={16} /><span><b>{what()} esperando para subir.</b> {one() ? "Sobe sozinha" : "Sobem sozinhas"} quando a internet voltar.</span></li>}
+        <li className="y"><I d={CHK} s={16} /><span><b>Dá para ver, revisar e editar:</b> cartões, questões e frases do inglês.</span></li>
+        <li className="s"><I d={IMG} s={16} /><span><b>Imagem e áudio novos precisam de internet.</b> O texto dá para mudar.</span></li>
         <li className="n"><I d={NOAI} s={16} /><span><b>IA precisa de internet:</b> Tutor, gerar, traduzir e pesquisar.</span></li>
       </ul>
       <button type="button" className="btn2 block" onClick={() => { onClose(); syncNow(); }}>Tentar conectar</button>
@@ -110,8 +117,8 @@ export function NetToast() {
   const n = useNotice();
   if (!n) return null;
   return (
-    <div className="nettoast" role="status">
-      <I d={OFF} s={18} />
+    <div className={"nettoast" + (n.icon ? " " + n.icon : "")} role="status">
+      <I d={n.icon === "up" ? UP : n.icon === "alert" ? ALR : OFF} s={18} />
       <div><b>{n.title}</b><span>{n.text}</span></div>
       <button type="button" aria-label="Fechar aviso" onClick={() => notify(null)}><I d={X} s={16} /></button>
     </div>
