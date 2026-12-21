@@ -14,6 +14,7 @@ import { isOffline, useNet } from "../offline";
 import { lesson } from "../en/lesson";
 import { cardsApi } from "../en/cardsApi";
 import { Book } from "../en/Book";
+import { Ck, forMany, SelAct, SelBar, SelBtn, selRow, useSel } from "../Selecao";
 
 export const LANG = "M4 5h7 M7.5 3v2 M5.5 9c1.5 3 3.5 5 6 6 M10 5c-.5 4-2.8 8-6 10 M13 20l4-9 4 9 M14.5 17h5";
 const PASTE = "M9 4h6v3H9z M7 5H5v16h14V5h-2 M8 12h8 M8 16h5";
@@ -49,12 +50,22 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
   const [ren, setRen] = useState<EnText | null>(null);
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState("");
+  const [orig, setOrig] = useState<"" | "expressao" | "texto" | "manual">("");
+  const [delMany, setDelMany] = useState(false);
+  const [delManyA, setDelManyA] = useState(false);
   const [toast, setToast] = useState("");
   const tRef = useRef<number>();
   const say = (t: string) => { setToast(t); window.clearTimeout(tRef.current); tRef.current = window.setTimeout(() => setToast(""), 3500); };
   useEffect(() => () => window.clearTimeout(tRef.current), []);
 
   const [revDue, setDue] = useState<{ due: number; texts: { id: number; title: string; n: number }[] } | null>(null);
+  const wTerm = q.trim().toLowerCase();
+  const wOrig = (c: Card) => (c.origin === "expressao" ? "expressao" : c.origin === "manual" ? "manual" : "texto");
+  const wList = (words || []).filter((c) => (!orig || wOrig(c) === orig) && (!wTerm || (c.front + " " + c.back + " " + c.topic).toLowerCase().includes(wTerm)));
+  const wsel = useSel(wList.map((c) => c.id));
+  useEffect(() => { if (orig && words && !words.some((c) => wOrig(c) === orig)) setOrig(""); }, [words, orig]); // eslint-disable-line
+  const asel = useSel((auds || []).map((a) => a.id));
+  useEffect(() => { wsel.stop(); asel.stop(); }, [tab, col]); // eslint-disable-line
   const load = useCallback(() => {
     setErr("");
     Promise.all([api.enTexts(), api.enWords(), api.enCollections(), api.enAudios()]).then(([t, w, c, a]) => { setTexts(t); setWords(w); setCols(c); setAuds(a); }).catch((e) => setErr(e.message || "Não deu para carregar o Inglês."));
@@ -166,13 +177,24 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
       <div className="ex-hint"><Ico d={WAVE} s={18} /><span><b>Coloque os áudios das lições.</b> <span className="mu">Cada um pode ficar ligado ao texto da lição.</span></span><button className="btn2" onClick={() => setAddAud(0)}>Adicionar áudio</button></div>
     ) : (
       <>
+        {asel.on ? <SelBar sel={asel} one="selecionado" many="selecionados" m /> : (auds.length > 1 && <div className="row" style={{ justifyContent: "flex-end" }}><SelBtn sel={asel} label="Selecionar áudios" /></div>)}
         {groups.map((g) => (
           <div key={g.key} className="stack" style={{ gap: 8 }}>
             <div className="row ap-gh"><span className="mono">{g.name.toUpperCase()} · {plural(g.l.length, "áudio", "áudios")}</span>
-              {g.l.length > 1 && <button type="button" className="lk ap-all" onClick={() => playAll(g.q)}><Ico d={PLAY} s={13} />Ouvir tudo</button>}</div>
-            {g.el}
+              {!asel.on && g.l.length > 1 && <button type="button" className="lk ap-all" onClick={() => playAll(g.q)}><Ico d={PLAY} s={13} />Ouvir tudo</button>}</div>
+            {asel.on ? (
+              <ul className="cm-list" style={{ listStyle: "none", padding: 0, margin: 0 }}>
+                {g.l.map((a) => (
+                  <li key={a.id} {...selRow(asel, a.id, a.name)}>
+                    <Ck />
+                    <div className="tx"><span className="fr">{a.name}</span><span className="me">{a.text_title ? "ligado a “" + a.text_title + "”" : "sem texto ligado"}</span></div>
+                  </li>
+                ))}
+              </ul>
+            ) : g.el}
           </div>
         ))}
+        <SelAct sel={asel} noun={["áudio", "áudios"]} onDel={() => setDelManyA(true)} />
       </>
     );
   } else if (!pal && col) {
@@ -235,8 +257,7 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
       </>
     );
   } else {
-    const term = q.trim().toLowerCase();
-    const list = words.filter((c) => !term || (c.front + " " + c.back + " " + c.topic).toLowerCase().includes(term));
+    const list = wList;
     body = words.length === 0 ? (
       <div className="stack" style={{ gap: 14, alignItems: "center", textAlign: "center", padding: "40px 8px" }}>
         <span style={{ color: "var(--act)" }}><Ico d={IC.cards} s={32} /></span>
@@ -246,23 +267,42 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
       </div>
     ) : (
       <>
-        <div className="row en-ps" style={{ gap: 8, flexWrap: "nowrap" }}>
-          <input className="field" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar nas palavras" aria-label="Buscar nas palavras" style={{ flex: 1, minWidth: 0 }} />
-          {due > 0 ? <button className="btn2" style={{ whiteSpace: "nowrap" }} onClick={() => go("/estudar/en")}>Revisar {due}</button> : <span className="badge okt" style={{ whiteSpace: "nowrap" }}>em dia</span>}
-        </div>
+        {wsel.on ? <SelBar sel={wsel} one="selecionada" many="selecionadas" /> : (
+          <div className="row en-ps" style={{ gap: 8, flexWrap: "nowrap" }}>
+            <input className="field" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar nas palavras" aria-label="Buscar nas palavras" style={{ flex: 1, minWidth: 0 }} />
+            <SelBtn sel={wsel} label="Selecionar palavras" />
+            {due > 0 ? <button className="btn2" style={{ whiteSpace: "nowrap" }} onClick={() => go("/estudar/en")}>Revisar {due}</button> : <span className="badge okt" style={{ whiteSpace: "nowrap" }}>em dia</span>}
+          </div>
+        )}
+        {new Set(words.map(wOrig)).size > 1 && (
+          <div className="sel-chips" role="group" aria-label="Filtrar palavras">
+            {([["", "Todas"], ["expressao", "Expressão"], ["texto", "Do texto"], ["manual", "Manual"]] as const).map(([k, l]) => {
+              const n = k ? words.filter((c) => wOrig(c) === k).length : words.length;
+              return n > 0 || k === "" ? <button key={k} type="button" className={"chip" + (orig === k ? " on" : "")} aria-pressed={orig === k} onClick={() => setOrig(k)}>{l} · {n}</button> : null;
+            })}
+          </div>
+        )}
         {list.length === 0 ? (
           <div className="stack" style={{ gap: 10, alignItems: "center", textAlign: "center", padding: "20px 8px" }}>
             <strong>Nenhuma palavra encontrada</strong><p className="mu">Tente outra palavra ou limpe a busca.</p>
           </div>
         ) : (
-          <ul className="cm-list" style={{ listStyle: "none", padding: 0, margin: 0 }}>
-            {list.map((c) => (
+          <ul className={"cm-list" + (wsel.on ? " sl-on" : "")} style={{ listStyle: "none", padding: 0, margin: 0 }}>
+            {list.map((c) => wsel.on ? (
+              <li key={c.id} {...selRow(wsel, c.id, c.front)}>
+                <Ck />
+                <div className="tx">
+                  <span className="fr">{c.front}</span>
+                  <span className="me"><span className="en-mean">{c.back}</span><OrigBadge o={c.origin} /><span>{dueText(c)}</span></span>
+                </div>
+              </li>
+            ) : (
               <li key={c.id} className="cm-row" role="button" tabIndex={0} aria-label={"Ver a palavra: " + c.front}
                 onClick={(e) => { if (!(e.target as Element).closest(".more, .menu, .spk")) peekOf(c); }}
                 onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); peekOf(c); } }}>
                 <div className="tx">
                   <span className="fr">{c.front}</span>
-                  <span className="me"><span className="en-mean">{c.back}</span><span className="badge">{c.origin === "manual" ? "Manual" : "Do texto"}</span><span>{dueText(c)}</span></span>
+                  <span className="me"><span className="en-mean">{c.back}</span><OrigBadge o={c.origin} /><span>{dueText(c)}</span></span>
                 </div>
                 <SpeakEn text={c.front} small label={"Ouvir " + c.front} />
                 <Dots label={"Ações de " + c.front} items={[
@@ -273,6 +313,7 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
             ))}
           </ul>
         )}
+        <SelAct sel={wsel} noun={["palavra", "palavras"]} onDel={() => setDelMany(true)} />
       </>
     );
   }
@@ -336,6 +377,36 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
           onConfirm={async () => {
             setBusy(true);
             try { await api.enAudDelete(delA.id); setAuds((l) => l && l.filter((x) => x.id !== delA.id)); lesson.update(null, delA.id); say("Áudio apagado"); } catch (e) { say("Não deu para apagar: " + (e as Error).message); } finally { setBusy(false); setDelA(null); }
+          }} />
+      )}
+      {delMany && (
+        <Confirm title={`Apagar ${plural(wsel.n, "palavra", "palavras")}?`} cta={"Apagar " + wsel.n} busy={busy} note="Não dá para desfazer."
+          body={<p>{wsel.n === 1 ? "Ela sai" : "Elas saem"} de Palavras e {wsel.n === 1 ? "perde" : "perdem"} o progresso de revisão. As frases dos textos continuam como estão.</p>}
+          onCancel={() => !busy && setDelMany(false)}
+          onConfirm={async () => {
+            setBusy(true);
+            try {
+              const r = await api.cardsDeleteMany(wsel.picked);
+              const gone = new Set(r.deleted);
+              setWords((ws) => ws && ws.filter((x) => !gone.has(x.id)));
+              say(plural(gone.size, "palavra apagada", "palavras apagadas"));
+              wsel.stop();
+            } catch (e) { say("Não deu para apagar: " + (e as Error).message); } finally { setBusy(false); setDelMany(false); }
+          }} />
+      )}
+      {delManyA && (
+        <Confirm title={`Apagar ${plural(asel.n, "áudio", "áudios")}?`} cta={"Apagar " + asel.n} busy={busy} note="Não dá para desfazer."
+          body={<p>{asel.n === 1 ? "O arquivo sai" : "Os arquivos saem"} do app. Os textos ligados e o áudio das frases não mudam.</p>}
+          onCancel={() => !busy && setDelManyA(false)}
+          onConfirm={async () => {
+            setBusy(true);
+            const r = await forMany(asel.picked, (id) => api.enAudDelete(id));
+            const gone = new Set(r.ok);
+            setAuds((l) => l && l.filter((x) => !gone.has(x.id)));
+            r.ok.forEach((id) => lesson.update(null, id));
+            say(r.fail ? `${plural(r.ok.length, "áudio apagado", "áudios apagados")}. ${r.fail} não deu para apagar.` : plural(r.ok.length, "áudio apagado", "áudios apagados"));
+            if (!r.fail) asel.stop();
+            setBusy(false); setDelManyA(false);
           }} />
       )}
       {toast && <div className="cm-toast" role="status">{toast}</div>}
@@ -870,4 +941,8 @@ function RenameCol({ c, onClose, onDone }: { c: EnCollection; onClose: () => voi
       </div>
     </div>
   );
+}
+
+function OrigBadge({ o }: { o?: string }) {
+  return o === "expressao" ? <span className="badge xp">Expressão</span> : <span className="badge">{o === "manual" ? "Manual" : "Do texto"}</span>;
 }

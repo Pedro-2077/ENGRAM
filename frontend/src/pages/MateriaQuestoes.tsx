@@ -7,6 +7,7 @@ import { go } from "../router";
 import { Busy, Confirm, Dots, FailBox, Ico, IC, Selo, SrcTags, StaleBanner, plural, selectedIds } from "../components";
 import { Choose, Qty, QtyPicker, qtyCount } from "./ManageKit";
 import { BySource } from "./MateriaTreino";
+import { Ck, forMany, SelAct, SelBar, SelBtn, selRow, useSel } from "../Selecao";
 
 const L = ["A", "B", "C", "D"];
 const LEVELS: { k: Level; label: string }[] = [{ k: "facil", label: "Fácil" }, { k: "medio", label: "Médio" }, { k: "dificil", label: "Difícil" }, { k: "misto", label: "Misto" }];
@@ -60,9 +61,14 @@ export function QuestoesTool({ m }: { m: MateriaDetail }) {
     return () => document.removeEventListener("pointerdown", h);
   }, [info]);
 
+  const qTerm = q.trim().toLowerCase();
+  const qList = (all || []).filter((x) => (filter === "todas" || (filter === "ia" ? x.origin !== "manual" : x.origin === "manual"))
+    && (!qTerm || (x.stem + " " + x.topic + " " + x.options.join(" ")).toLowerCase().includes(qTerm)));
+  const qsel = useSel(qList.map((x) => x.id));
+  const [delMany, setDelMany] = useState(false);
   const ids = selectedIds(m);
   const openAi = () => { setChoose(false); setAiOpen(true); };
-  const goPrat = () => { setView("prat"); setInfo(false); setRev((x) => x + 1); };
+  const goPrat = () => { qsel.stop(); setView("prat"); setInfo(false); setRev((x) => x + 1); };
 
   const infoBox = (title: string, items: [string, string][]) => info && (
     <div className="pop" role="dialog" aria-label={title}>
@@ -166,9 +172,8 @@ export function QuestoesTool({ m }: { m: MateriaDetail }) {
     );
   }
 
-  const term = q.trim().toLowerCase();
-  const list = all.filter((x) => (filter === "todas" || (filter === "ia" ? x.origin !== "manual" : x.origin === "manual"))
-    && (!term || (x.stem + " " + x.topic + " " + x.options.join(" ")).toLowerCase().includes(term)));
+  const term = qTerm;
+  const list = qList;
   const chips: [Filter, string, number][] = [["todas", "Todas", all.length], ["ia", "Feitas pela IA", nIa], ["minhas", "Minhas", nMy]];
 
   return (
@@ -190,7 +195,12 @@ export function QuestoesTool({ m }: { m: MateriaDetail }) {
       </div>
       <Selo used={selo} />
       <StaleBanner m={m} made={made} />
-      <input className="field" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar nas questões" aria-label="Buscar nas questões" />
+      {qsel.on ? <SelBar sel={qsel} one="selecionada" many="selecionadas" /> : (
+        <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+          <input className="field" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar nas questões" aria-label="Buscar nas questões" style={{ flex: 1, minWidth: 0 }} />
+          {all.length > 1 && <SelBtn sel={qsel} label="Selecionar questões" />}
+        </div>
+      )}
       <div className="row" style={{ gap: 8 }} role="group" aria-label="Filtrar questões">
         {chips.map(([k, l, n]) => <button key={k} className={"chip" + (filter === k ? " on" : "")} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l} · {n}</button>)}
       </div>
@@ -203,6 +213,12 @@ export function QuestoesTool({ m }: { m: MateriaDetail }) {
         <ul className="cm-list" style={{ listStyle: "none", padding: 0, margin: 0 }}>
           {list.map((x) => {
             const st = status(x);
+            if (qsel.on) return (
+              <li key={x.id} {...selRow(qsel, x.id, x.stem.slice(0, 60))}>
+                <Ck />
+                <div className="tx"><span className="fr">{x.stem}</span><span className="me">{x.origin === "manual" && <span className="badge">Manual</span>}{x.topic && <span>{x.topic}</span>}<span>{st.t}</span></span></div>
+              </li>
+            );
             return (
               <li key={x.id} className="cm-row">
                 <div className="tx">
@@ -222,6 +238,21 @@ export function QuestoesTool({ m }: { m: MateriaDetail }) {
             );
           })}
         </ul>
+      )}
+      <SelAct sel={qsel} noun={["questão", "questões"]} onDel={() => setDelMany(true)} />
+      {delMany && (
+        <Confirm title={`Apagar ${plural(qsel.n, "questão", "questões")}?`} cta={"Apagar " + qsel.n} busy={delBusy} note="Não dá para desfazer."
+          body={<p>Você perde {qsel.n === 1 ? "a questão e o histórico de respostas dela" : "as questões e o histórico de respostas delas"}, inclusive no Caderno de erros. As outras questões não mudam.</p>}
+          onCancel={() => !delBusy && setDelMany(false)}
+          onConfirm={async () => {
+            setDelBusy(true);
+            const r = await forMany(qsel.picked, (x) => api.questionDelete(x));
+            const gone = new Set(r.ok);
+            setAll((cs) => cs && cs.filter((x) => !gone.has(x.id)));
+            say(r.fail ? `${plural(r.ok.length, "questão apagada", "questões apagadas")}. ${r.fail} não deu para apagar.` : plural(r.ok.length, "questão apagada", "questões apagadas"));
+            if (!r.fail) qsel.stop();
+            setDelBusy(false); setDelMany(false); load();
+          }} />
       )}
       {dialogs}
     </div>

@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
@@ -424,6 +425,24 @@ def card_delete(cid: int, request: Request, db: Session = Depends(get_db), user:
     db.commit()
     media_mod.drop_unused(db, old)
     return {"ok": True}
+
+
+class _IdsIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=2000)
+
+
+@router.post("/cards/delete-many")
+def cards_delete_many(body: _IdsIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Apaga vários cartões (ou palavras do Inglês) de uma vez. Só os da própria pessoa; os outros são ignorados."""
+    ids = set(body.ids)
+    cs = db.query(Flashcard).filter(Flashcard.user_id == user.id, Flashcard.id.in_(ids)).all()
+    old: set = set()
+    for c in cs:
+        old |= set(json.loads(c.media_json or "{}").values())
+        db.delete(c)
+    db.commit()
+    media_mod.drop_unused(db, old)
+    return {"ok": True, "deleted": [c.id for c in cs]}
 
 
 @router.post("/materias/{mid}/cards/generate", response_model=list[schemas.CardOut])

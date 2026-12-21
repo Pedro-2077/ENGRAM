@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, Materia, Source } from "../api";
 import { go } from "../router";
 import { CheckBox, Confirm, Dots, plural } from "../components";
+import { forMany } from "../Selecao";
 
 const kindOf = (s: Source) => (s.kind === "pesquisa" ? "PESQUISA NA WEB" : s.kind.toUpperCase());
 const bits = (s: Source) => {
@@ -25,6 +26,7 @@ export function Organizar() {
   const [del, setDel] = useState<Source | null>(null);
   const [dBusy, setDBusy] = useState(false);
   const [dErr, setDErr] = useState("");
+  const [delMany, setDelMany] = useState(false);
 
   const load = () => Promise.all([api.looseSources(), api.materias()]).then(([s, m]) => { setLoose(s); setMats(m); setSel((x) => x.filter((i) => s.some((y) => y.id === i))); }).catch((e) => setLoadErr(e.message));
   useEffect(() => { load(); }, []);
@@ -67,7 +69,10 @@ export function Organizar() {
       )}
       {loose && loose.length > 0 && (
         <div className="stack" style={{ gap: 8 }}>
-          <p className="mono">{plural(loose.length, "FONTE AVULSA", "FONTES AVULSAS")}</p>
+          <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}>
+            <p className="mono">{plural(loose.length, "FONTE AVULSA", "FONTES AVULSAS")}</p>
+            {loose.length > 1 && <button type="button" className="btn2" style={{ minHeight: 36 }} onClick={() => setSel(sel.length === loose.length ? [] : loose.map((x) => x.id))}>{sel.length === loose.length ? "Desmarcar todas" : "Marcar todas"}</button>}
+          </div>
           {loose.map((s) => (
             <div key={s.id} className="panel row" style={{ flexWrap: "nowrap", gap: 12, padding: 14 }}>
               <CheckBox on={sel.includes(s.id)} label={`Selecionar ${s.title}`} onClick={() => toggle(s.id)} />
@@ -84,6 +89,7 @@ export function Organizar() {
       {sel.length > 0 && !pick && (
         <div className="stickybar">
           <span style={{ flex: 1, fontWeight: 600 }}>{plural(sel.length, "fonte marcada", "fontes marcadas")}</span>
+          <button className="btn2" style={{ color: "var(--dg)" }} onClick={() => { setDErr(""); setDelMany(true); }}>Apagar</button>
           <button className="btn" onClick={() => setPick(true)}>Mover {plural(sel.length, "fonte", "fontes")} para uma matéria...</button>
         </div>
       )}
@@ -117,6 +123,22 @@ export function Organizar() {
         </div>
       )}
 
+      {delMany && (
+        <Confirm
+          title={`Apagar ${plural(sel.length, "fonte", "fontes")}?`}
+          body={<><p>Você perde {sel.length === 1 ? "a fonte" : "as fontes"} e tudo o que foi gerado {sel.length === 1 ? "nela" : "nelas"}: cartões, questões, dissertativas e o histórico.</p>{dErr && <p className="err" role="alert" style={{ marginTop: 8 }}>{dErr}</p>}</>}
+          note="Não dá para desfazer."
+          cta={"Apagar " + sel.length} busy={dBusy}
+          onCancel={() => !dBusy && setDelMany(false)}
+          onConfirm={async () => {
+            setDBusy(true); setDErr("");
+            const r = await forMany(sel, (x) => api.remove(x));
+            await load();
+            setDBusy(false);
+            if (r.fail) setDErr(`${plural(r.ok.length, "fonte apagada", "fontes apagadas")}. ${r.fail} não deu para apagar.`); else setDelMany(false);
+          }}
+        />
+      )}
       {del && (
         <Confirm
           title={`Apagar a fonte "${del.title}"?`}

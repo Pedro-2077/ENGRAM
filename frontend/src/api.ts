@@ -422,6 +422,7 @@ export const api = {
   cardCreate: (mid: number, b: CardBody) => req<Card>("/materias/" + mid + "/cards", { method: "POST", body: JSON.stringify(b) }),
   cardEdit: (id: number, b: CardBody) => req<Card>("/cards/" + id, { method: "PATCH", body: JSON.stringify(b) }),
   cardDelete: (id: number) => req<{ ok: boolean }>("/cards/" + id, { method: "DELETE" }),
+  cardsDeleteMany: (ids: number[]) => req<{ ok: boolean; deleted: number[] }>("/cards/delete-many", { method: "POST", body: JSON.stringify({ ids }) }),
   cardsGenerate: (mid: number, count: number) => req<Card[]>("/materias/" + mid + "/cards/generate", { method: "POST", body: JSON.stringify({ count }) }),
   materiaQuestions: (id: number) => req<{ questions: Question[]; sources: number[] }>("/materias/" + id + "/questions"),
   materiaQuestionsAll: (id: number) => req<QuestionFull[]>("/materias/" + id + "/questions/all"),

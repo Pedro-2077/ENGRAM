@@ -4,6 +4,7 @@ import { Fail, toFail } from "../aiError";
 import { Busy, Confirm, Dots, FailBox, Ico, IC, Selo, StaleBanner, plural, selectedIds } from "../components";
 import { Choose, Qty, QtyPicker, qtyCount } from "./ManageKit";
 import { EssayBox } from "./MateriaTreino";
+import { Ck, forMany, SelAct, SelBar, SelBtn, selRow, useSel } from "../Selecao";
 
 type Filter = "todas" | "ia" | "minhas";
 const fmt = (n: number) => n.toFixed(1).replace(".", ",").replace(",0", "");
@@ -50,9 +51,14 @@ export function DissertativasTool({ m }: { m: MateriaDetail }) {
     return () => document.removeEventListener("pointerdown", h);
   }, [info]);
 
+  const eTerm = q.trim().toLowerCase();
+  const eList = (all || []).filter((x) => (filter === "todas" || (filter === "ia" ? x.origin !== "manual" : x.origin === "manual"))
+    && (!eTerm || (x.prompt + " " + x.topic + " " + x.criteria.join(" ")).toLowerCase().includes(eTerm)));
+  const esel = useSel(eList.map((x) => x.id));
+  const [delMany, setDelMany] = useState(false);
   const ids = selectedIds(m);
   const openAi = () => { setChoose(false); setAiOpen(true); };
-  const goPrat = () => { setView("prat"); setInfo(false); setRev((x) => x + 1); };
+  const goPrat = () => { esel.stop(); setView("prat"); setInfo(false); setRev((x) => x + 1); };
 
   const infoBox = (title: string, items: [string, string][]) => info && (
     <div className="pop" role="dialog" aria-label={title}>
@@ -156,9 +162,8 @@ export function DissertativasTool({ m }: { m: MateriaDetail }) {
     );
   }
 
-  const term = q.trim().toLowerCase();
-  const list = all.filter((x) => (filter === "todas" || (filter === "ia" ? x.origin !== "manual" : x.origin === "manual"))
-    && (!term || (x.prompt + " " + x.topic + " " + x.criteria.join(" ")).toLowerCase().includes(term)));
+  const term = eTerm;
+  const list = eList;
   const chips: [Filter, string, number][] = [["todas", "Todas", all.length], ["ia", "Feitas pela IA", nIa], ["minhas", "Minhas", nMy]];
 
   return (
@@ -181,7 +186,12 @@ export function DissertativasTool({ m }: { m: MateriaDetail }) {
       </div>
       <Selo used={selo} />
       <StaleBanner m={m} made={m.gen.essay ?? []} />
-      <input className="field" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar nas dissertativas" aria-label="Buscar nas dissertativas" />
+      {esel.on ? <SelBar sel={esel} one="selecionada" many="selecionadas" /> : (
+        <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+          <input className="field" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar nas dissertativas" aria-label="Buscar nas dissertativas" style={{ flex: 1, minWidth: 0 }} />
+          {all.length > 1 && <SelBtn sel={esel} label="Selecionar dissertativas" />}
+        </div>
+      )}
       <div className="row" style={{ gap: 8 }} role="group" aria-label="Filtrar dissertativas">
         {chips.map(([k, l, n]) => <button key={k} className={"chip" + (filter === k ? " on" : "")} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l} · {n}</button>)}
       </div>
@@ -194,6 +204,12 @@ export function DissertativasTool({ m }: { m: MateriaDetail }) {
         <ul className="cm-list" style={{ listStyle: "none", padding: 0, margin: 0 }}>
           {list.map((x) => {
             const st = status(x);
+            if (esel.on) return (
+              <li key={x.id} {...selRow(esel, x.id, x.prompt.slice(0, 60))}>
+                <Ck />
+                <div className="tx"><span className="fr">{x.prompt}</span><span className="me">{x.origin === "manual" && <span className="badge">Manual</span>}{x.topic && <span>{x.topic}</span>}<span>{st.t}</span></span></div>
+              </li>
+            );
             return (
               <li key={x.id} className="cm-row">
                 <div className="tx">
@@ -212,6 +228,21 @@ export function DissertativasTool({ m }: { m: MateriaDetail }) {
             );
           })}
         </ul>
+      )}
+      <SelAct sel={esel} noun={["dissertativa", "dissertativas"]} onDel={() => setDelMany(true)} />
+      {delMany && (
+        <Confirm title={`Apagar ${plural(esel.n, "dissertativa", "dissertativas")}?`} cta={"Apagar " + esel.n} busy={delBusy} note="Não dá para desfazer. Apagar não usa a cota de IA."
+          body={<p>Você perde {esel.n === 1 ? "a pergunta e as respostas dela" : "as perguntas e as respostas delas"}. Os cartões de revisão criados a partir delas ficam.</p>}
+          onCancel={() => !delBusy && setDelMany(false)}
+          onConfirm={async () => {
+            setDelBusy(true);
+            const r = await forMany(esel.picked, (x) => api.essayDelete(x));
+            const gone = new Set(r.ok);
+            setAll((cs) => cs && cs.filter((x) => !gone.has(x.id)));
+            say(r.fail ? `${plural(r.ok.length, "dissertativa apagada", "dissertativas apagadas")}. ${r.fail} não deu para apagar.` : plural(r.ok.length, "dissertativa apagada", "dissertativas apagadas"));
+            if (!r.fail) esel.stop();
+            setDelBusy(false); setDelMany(false); load();
+          }} />
       )}
       {dialogs}
     </div>

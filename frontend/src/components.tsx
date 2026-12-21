@@ -262,6 +262,8 @@ export const IC = {
   chR: "M9 6l6 6-6 6",
   pin: "M12 17v5 M9 3h6l-1 6 3 3H7l3-3z",
   x: "M6 6l12 12 M18 6L6 18",
+  sel: "M4 4h16v16H4z M8 12.5l3 3 5-6",
+  chk: "M5 12.5l4.5 4.5L19 7.5",
   fon: "M6 3h9l4 4v14H6z M14 3v5h5 M9 13h7 M9 17h5",
   est: "M4 8h14v10H4z M7 5h14v10",
   cards: "M4 6h16v12H4z M4 11h16",

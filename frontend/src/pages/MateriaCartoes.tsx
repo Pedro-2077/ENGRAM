@@ -10,6 +10,7 @@ import { Fail, toFail } from "../aiError";
 import { Busy, Confirm, Dots, FailBox, Ico, IC, Selo, plural, selectedIds } from "../components";
 import { Study } from "./Study";
 import { Choose, QtyPicker, Qty, qtyCount } from "./ManageKit";
+import { Ck, SelAct, SelBar, SelBtn, selRow, useSel } from "../Selecao";
 
 type Filter = "todos" | "ia" | "meus";
 
@@ -61,9 +62,14 @@ export function CartoesTool({ m, onExit }: { m: MateriaDetail; onExit: () => voi
     return () => document.removeEventListener("pointerdown", h);
   }, [info]);
 
+  const cTerm = q.trim().toLowerCase();
+  const cList = (cards || []).filter((c) => (filter === "todos" || (filter === "ia" ? c.origin !== "manual" : c.origin === "manual"))
+    && (!cTerm || (c.front + " " + c.back + " " + c.topic).toLowerCase().includes(cTerm)));
+  const csel = useSel(cList.map((c) => c.id));
+  const [delMany, setDelMany] = useState(false);
   const ids = selectedIds(m);
   const openAi = () => { setChoose(false); setAiOpen(true); };
-  const goRev = () => { setView("rev"); setInfo(false); setRev((x) => x + 1); };
+  const goRev = () => { csel.stop(); setView("rev"); setInfo(false); setRev((x) => x + 1); };
 
   const infoBox = (title: string, items: [string, string][]) => info && (
     <div className="pop" role="dialog" aria-label={title}>
@@ -167,9 +173,8 @@ export function CartoesTool({ m, onExit }: { m: MateriaDetail; onExit: () => voi
   }
 
   // ---------- seus cartões ----------
-  const term = q.trim().toLowerCase();
-  const list = cards.filter((c) => (filter === "todos" || (filter === "ia" ? c.origin !== "manual" : c.origin === "manual"))
-    && (!term || (c.front + " " + c.back + " " + c.topic).toLowerCase().includes(term)));
+  const term = cTerm;
+  const list = cList;
   const chips: [Filter, string, number][] = [["todos", "Todos", cards.length], ["ia", "Feitos pela IA", nIa], ["meus", "Meus", nMy]];
 
   return (
@@ -192,7 +197,12 @@ export function CartoesTool({ m, onExit }: { m: MateriaDetail; onExit: () => voi
         ])}
       </div>
       <Selo used={selo} />
-      <input className="field" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar nos cartões" aria-label="Buscar nos cartões" />
+      {csel.on ? <SelBar sel={csel} one="selecionado" many="selecionados" m /> : (
+        <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+          <input className="field" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar nos cartões" aria-label="Buscar nos cartões" style={{ flex: 1, minWidth: 0 }} />
+          {cards.length > 1 && <SelBtn sel={csel} label="Selecionar cartões" />}
+        </div>
+      )}
       <div className="row" style={{ gap: 8 }} role="group" aria-label="Filtrar cartões">
         {chips.map(([k, l, n]) => <button key={k} className={"chip" + (filter === k ? " on" : "")} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l} · {n}</button>)}
       </div>
@@ -203,7 +213,15 @@ export function CartoesTool({ m, onExit }: { m: MateriaDetail; onExit: () => voi
         </div>
       ) : (
         <ul className="cm-list" style={{ listStyle: "none", padding: 0, margin: 0 }}>
-          {list.map((c) => (
+          {list.map((c) => csel.on ? (
+            <li key={c.id} {...selRow(csel, c.id, c.front.slice(0, 60))}>
+              <Ck />
+              <div className="tx">
+                <span className="fr">{c.front}</span>
+                <span className="me">{c.origin === "manual" && <span className="badge">Manual</span>}{c.topic && <span>{c.topic}</span>}<span>{dueText(c)}</span></span>
+              </div>
+            </li>
+          ) : (
             <li key={c.id} className="cm-row" role="button" tabIndex={0} aria-label={"Ver o cartão: " + c.front.slice(0, 60)}
               onClick={(e) => { if (!(e.target as Element).closest(".more, .menu")) setPeek({ card: c, d: { topic: c.topic || m.name, fh: cardHtml(c, "f"), bh: cardHtml(c, "b"), media: c.media || {} } }); }}
               onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); setPeek({ card: c, d: { topic: c.topic || m.name, fh: cardHtml(c, "f"), bh: cardHtml(c, "b"), media: c.media || {} } }); } }}>
@@ -223,6 +241,22 @@ export function CartoesTool({ m, onExit }: { m: MateriaDetail; onExit: () => voi
             </li>
           ))}
         </ul>
+      )}
+      <SelAct sel={csel} noun={["cartão", "cartões"]} onDel={() => setDelMany(true)} />
+      {delMany && (
+        <Confirm title={`Apagar ${plural(csel.n, "cartão", "cartões")}?`} cta={"Apagar " + csel.n} busy={delBusy} note="Não dá para desfazer."
+          body={<p>Você perde {csel.n === 1 ? "o cartão e o progresso de revisão dele" : "os cartões e o progresso de revisão deles"}. Os outros cartões e o resumo não mudam.</p>}
+          onCancel={() => !delBusy && setDelMany(false)}
+          onConfirm={async () => {
+            setDelBusy(true);
+            try {
+              const r = await api.cardsDeleteMany(csel.picked);
+              const gone = new Set(r.deleted);
+              setCards((cs) => cs && cs.filter((x) => !gone.has(x.id)));
+              say(plural(gone.size, "cartão apagado", "cartões apagados"));
+              csel.stop();
+            } catch (e) { say("Não deu para apagar: " + (e as Error).message); } finally { setDelBusy(false); setDelMany(false); }
+          }} />
       )}
       {dialogs}
     </div>

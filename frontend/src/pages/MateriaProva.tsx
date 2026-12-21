@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ExamDetail, ExamList, ExamPool, ExamResItem, ExamRow, ExamRun, MateriaDetail } from "../api";
 import { Fail, toFail } from "../aiError";
 import { Busy, Confirm, Dots, FailBox, Ico, IC, plural, selectedIds } from "../components";
+import { Ck, forMany, SelAct, SelBar, SelBtn, selRow, useSel } from "../Selecao";
 
 type Item = { t: "q" | "e"; id: number; text: string; points: number };
 type Mode = "auto" | "hand";
@@ -66,6 +67,9 @@ export function ProvaTool({ m, onFocus, onGo }: { m: MateriaDetail; onFocus?: (b
   const [rbusy, setRbusy] = useState(false);
   const [gFail, setGFail] = useState<Fail | null>(null);
   const [gBusy, setGBusy] = useState(false);
+  const hsel = useSel((list?.history ?? []).map((h) => h.id));
+  const [delMany, setDelMany] = useState(false);
+  useEffect(() => { if (view !== "home") hsel.stop(); }, [view]); // eslint-disable-line
   const tRef = useRef<number>();
 
   const say = (t: string) => { setToast(t); window.clearTimeout(tRef.current); tRef.current = window.setTimeout(() => setToast(""), 4000); };
@@ -495,12 +499,26 @@ export function ProvaTool({ m, onFocus, onGo }: { m: MateriaDetail; onFocus?: (b
       )}
 
       <div className="pv-hsec">
-        <h2>Suas provas {hist.length > 0 && <small>{hist.length}</small>}</h2>
+        {hsel.on ? <SelBar sel={hsel} one="selecionada" many="selecionadas" /> : (
+          <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap", gap: 8 }}>
+            <h2>Suas provas {hist.length > 0 && <small>{hist.length}</small>}</h2>
+            {hist.length > 1 && <SelBtn sel={hsel} label="Selecionar provas" />}
+          </div>
+        )}
         {hist.length === 0 ? (
           <div className="stack" style={{ alignItems: "center", textAlign: "center", padding: "22px 0", gap: 8, borderRadius: 16, background: "var(--s1)" }}>
             <span style={{ color: "var(--mu)" }}><Ico d={IC.pv} s={26} /></span><strong>Você ainda não fez provas</strong>
             <p className="mu" style={{ lineHeight: 1.5, maxWidth: 320 }}>A primeira que você fizer aparece aqui, com nota, data e tempo.</p>
           </div>
+        ) : hsel.on ? (
+          <ul className="cm-list" style={{ listStyle: "none", padding: 0, margin: 0 }}>
+            {hist.map((h) => (
+              <li key={h.id} {...selRow(hsel, h.id, "Prova de " + dayTxt(h.finished_at))}>
+                <Ck />
+                <div className="tx"><span className="fr">{dayTxt(h.finished_at)} · nota {nota(h.grade)}</span><span className="me">{plural(h.nq + h.nd, "pergunta", "perguntas")} · {Math.max(1, Math.round(h.used_seconds / 60))} min</span></div>
+              </li>
+            ))}
+          </ul>
         ) : (
           <div className="pv-hlist">
             {hist.map((h) => (
@@ -519,6 +537,20 @@ export function ProvaTool({ m, onFocus, onGo }: { m: MateriaDetail; onFocus?: (b
         )}
       </div>
 
+      <SelAct sel={hsel} noun={["prova", "provas"]} onDel={() => setDelMany(true)} />
+      {delMany && (
+        <Confirm title={`Apagar ${plural(hsel.n, "prova", "provas")}?`} cta={"Apagar " + hsel.n} busy={rbusy} note="Não dá para desfazer. Apagar não usa a cota de IA."
+          body={<p>Você perde a nota, as respostas e a revisão {hsel.n === 1 ? "dessa prova" : "dessas provas"}. As perguntas continuam em Questões e Dissertativas, com o histórico de cada uma.</p>}
+          onCancel={() => !rbusy && setDelMany(false)}
+          onConfirm={async () => {
+            setRbusy(true);
+            const r = await forMany(hsel.picked, (x) => api.examDelete(x));
+            r.ok.forEach((x) => lsSet(rk(x), null));
+            say(r.fail ? `${plural(r.ok.length, "prova apagada", "provas apagadas")}. ${r.fail} não deu para apagar.` : plural(r.ok.length, "prova apagada", "provas apagadas"));
+            if (!r.fail) hsel.stop();
+            setRbusy(false); setDelMany(false); load(false);
+          }} />
+      )}
       {del && (
         <Confirm title="Apagar esta prova?"
           body={<><p className="cm-q">Prova de {dayTxt(del.finished_at)} · {plural(del.nq + del.nd, "pergunta", "perguntas")} · {Math.max(1, Math.round(del.used_seconds / 60))} min · nota {nota(del.grade)}</p><p style={{ marginTop: 8 }}>Você perde a nota {nota(del.grade)}, as respostas dessa prova e a revisão dela. {del.nq + del.nd === 1 ? "A pergunta continua" : `As ${del.nq + del.nd} perguntas continuam`} em Questões e Dissertativas, e o que você acertou e errou nelas continua no histórico de cada uma. {hist.length - 1 === 0 ? "Esta é a única prova que você tem." : hist.length - 1 === 1 ? "A outra prova não muda." : `As outras ${hist.length - 1} provas não mudam.`}</p></>}

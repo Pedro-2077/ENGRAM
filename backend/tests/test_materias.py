@@ -612,3 +612,19 @@ def test_pesquisa_livre_gemini_web_e_reserva_nvidia(monkeypatch):
         except ai.AIError as e: assert e.kind == "chave"
     finally:
         settings.ai_provider, settings.gemini_api_key, settings.nvidia_api_key, settings.ai_chain, settings.nvidia_models = antes
+
+
+def test_apagar_varios_cartoes_de_uma_vez(client, auth):
+    m = mk(client, auth)
+    url = f"/api/materias/{m['id']}/cards"
+    ids = [client.post(url, json={"front": f"P{i}", "back": "R"}, headers=auth).json()["id"] for i in range(4)]
+    # cartão de outra pessoa não é apagado
+    r = client.post("/api/auth/register", json={"name": "Bia", "username": "bia", "email": "b@b.com", "password": "segredo-bom-1"})
+    bia = {"Authorization": "Bearer " + r.json()["token"]}
+    mb = client.post("/api/materias", json={"name": "Dela"}, headers=bia).json()
+    dela = client.post(f"/api/materias/{mb['id']}/cards", json={"front": "X", "back": "Y"}, headers=bia).json()["id"]
+    out = client.post("/api/cards/delete-many", json={"ids": ids[:3] + [dela, 99999]}, headers=auth).json()
+    assert sorted(out["deleted"]) == sorted(ids[:3])
+    assert [c["id"] for c in client.get(url, headers=auth).json()] == [ids[3]]
+    assert len(client.get(f"/api/materias/{mb['id']}/cards", headers=bia).json()) == 1
+    assert client.post("/api/cards/delete-many", json={"ids": []}, headers=auth).status_code == 422
