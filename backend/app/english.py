@@ -1725,12 +1725,6 @@ def sentence_bold(sid: int, body: SpanIn, request: Request, db: Session = Depend
     return _marks_of(db, user.id, [s]).get(str(s.id), {"bold": [], "ex": []})
 
 
-def _save_expression(db: Session, user: User, s: EnSentence, text: str, meaning: str) -> None:
-    """A expressão vai para Palavras (etiqueta Expressão), com a frase de exemplo. Se já existe, não duplica."""
-    if _find_word(db, user, text) is None:
-        db.add(Flashcard(user_id=user.id, deck="en", origin="expressao", front=text, back=meaning, topic=s.en[:255]))
-
-
 @router.post("/sentences/{sid}/expression")
 def sentence_expression(sid: int, body: SpanIn, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Marca o trecho como expressão. O sentido vem do que já foi buscado no trecho ou, se não tiver, da IA (com a tradução da frase)."""
@@ -1758,15 +1752,15 @@ def sentence_expression(sid: int, body: SpanIn, request: Request, db: Session = 
     for m in db.scalars(select(EnMark).where(EnMark.sentence_id == s.id, EnMark.user_id == user.id, EnMark.kind == "x")).all():
         if not (m.b < body.a or m.a > body.b):
             db.delete(m)
+    # Só marca na frase: NÃO cria palavra em Palavras (as Palavras só entram quando você guarda ou cria uma).
     db.add(EnMark(user_id=user.id, sentence_id=s.id, text_id=t.id, kind="x", a=body.a, b=body.b, meaning=meaning[:300]))
-    _save_expression(db, user, s, text, meaning[:300])
     db.commit()
     return _marks_of(db, user.id, [s]).get(str(s.id), {"bold": [], "ex": []})
 
 
 @router.patch("/sentences/{sid}/expression")
 def sentence_expression_edit(sid: int, body: SpanIn, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    """Corrige o sentido de uma expressão já marcada (aba Destaques do Editar texto). O cartão dela em Palavras acompanha."""
+    """Corrige o sentido de uma expressão já marcada (aba Destaques do Editar texto). Se ela tiver um cartão antigo em Palavras, ele acompanha."""
     s, _ = _own_sentence(db, user, sid)
     review_guard.edited(s, request)
     m = db.scalar(select(EnMark).where(EnMark.sentence_id == s.id, EnMark.user_id == user.id, EnMark.kind == "x", EnMark.a == body.a, EnMark.b == body.b))
@@ -1787,7 +1781,7 @@ def sentence_expression_edit(sid: int, body: SpanIn, request: Request, db: Sessi
 
 @router.delete("/sentences/{sid}/expression")
 def sentence_expression_off(sid: int, a: int, b: int, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    """Desmarca a expressão (o cartão dela em Palavras continua: você apaga lá se quiser)."""
+    """Desmarca a expressão."""
     s, _ = _own_sentence(db, user, sid)
     review_guard.edited(s, request)
     db.query(EnMark).filter(EnMark.sentence_id == s.id, EnMark.user_id == user.id, EnMark.kind == "x", EnMark.a == a, EnMark.b == b).delete()

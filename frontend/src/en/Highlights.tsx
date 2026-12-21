@@ -51,12 +51,12 @@ export function HighlightsPanel({ s, mk, onMk, say, onFind }: { s: EnSentence; m
   };
   const markEx = async (a: number, b: number) => {
     setSel(null); setErr(null); setBusy({ txt: span(a, b), a, b });
-    try { const m = await marksApi.expr(s.id, a, b); onMk(m); say("Expressão salva em Palavras"); }
+    try { const m = await marksApi.expr(s.id, a, b); onMk(m); say("Expressão marcada"); }
     catch (e) { setErr({ msg: toFail(e).msg || (e as Error).message, a, b }); }
     finally { setBusy(null); }
   };
   const unmarkEx = async (a: number, b: number) => {
-    try { onMk(await marksApi.exprOff(s.id, a, b)); setSel(null); say("Expressão desmarcada · continua em Palavras"); }
+    try { onMk(await marksApi.exprOff(s.id, a, b)); setSel(null); say("Expressão desmarcada"); }
     catch (e) { say("Não deu para desmarcar: " + (e as Error).message); }
   };
   const saveMeaning = async (a: number, b: number, v: string) => {

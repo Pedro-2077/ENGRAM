@@ -666,7 +666,7 @@ export function FindDlg({ f, setF, tid, sents, onMarked }: { f: FindSt; setF: (f
         </>}
         {f.st === "list" && <>
           <h2>{f.sugs.length ? `A IA achou ${f.sugs.length === 1 ? "1 expressão" : f.sugs.length + " expressões"}` : "Nenhuma expressão nova"}</h2>
-          <p className="mu" style={{ margin: 0 }}>{f.sugs.length ? "Confirme as que quer marcar. As confirmadas vão para Palavras com a frase de exemplo." : "A IA não achou expressões que ainda não estejam marcadas neste texto."}</p>
+          <p className="mu" style={{ margin: 0 }}>{f.sugs.length ? "Confirme as que quer marcar." : "A IA não achou expressões que ainda não estejam marcadas neste texto."}</p>
           {f.sugs.length > 0 && <div className="xo-sug">{f.sugs.map((g) => {
             const st = f.res[key(g)];
             return (

@@ -16,17 +16,16 @@ def test_negrito_liga_e_desliga(client, auth):
     assert client.post(f"/api/en/sentences/{sid}/bold", json={"a": 2, "b": 40}, headers=auth).status_code == 422
 
 
-def test_expressao_vai_para_palavras(client, auth):
+def test_expressao_marca_sem_criar_palavra(client, auth):
+    """Marcar expressão só marca na frase: não cria nada em Palavras."""
     tid, sid = _text(client, auth)
     assert client.post(f"/api/en/sentences/{sid}/expression", json={"a": 1, "b": 1}, headers=auth).status_code == 422
     r = client.post(f"/api/en/sentences/{sid}/expression", json={"a": 1, "b": 3}, headers=auth).json()
     assert r["ex"][0]["text"] == "came up with" and r["ex"][0]["meaning"]
-    words = client.get("/api/en/words", headers=auth).json()
-    assert any(w["front"] == "came up with" for w in words)
-    # marcar de novo com sentido dado não duplica o cartão
+    assert client.get("/api/en/words", headers=auth).json() == []
     r = client.post(f"/api/en/sentences/{sid}/expression", json={"a": 1, "b": 3, "meaning": "bolar"}, headers=auth).json()
     assert r["ex"] == [{"a": 1, "b": 3, "text": "came up with", "meaning": "bolar"}]
-    assert sum(1 for w in client.get("/api/en/words", headers=auth).json() if w["front"] == "came up with") == 1
+    assert client.get("/api/en/words", headers=auth).json() == []
     m = client.get(f"/api/en/texts/{tid}/marks", headers=auth).json()
     assert m[str(sid)]["ex"][0]["a"] == 1
     r = client.delete(f"/api/en/sentences/{sid}/expression?a=1&b=3", headers=auth).json()
@@ -36,13 +35,12 @@ def test_expressao_vai_para_palavras(client, auth):
     client.delete(f"/api/en/texts/{tid}", headers=auth)
 
 
-def test_corrigir_sentido_da_expressao_atualiza_palavras(client, auth):
+def test_corrigir_sentido_da_expressao(client, auth):
     tid, sid = _text(client, auth)
     client.post(f"/api/en/sentences/{sid}/expression", json={"a": 1, "b": 3, "meaning": "bolar"}, headers=auth)
     r = client.patch(f"/api/en/sentences/{sid}/expression", json={"a": 1, "b": 3, "meaning": "bolar, inventar"}, headers=auth).json()
     assert r["ex"][0]["meaning"] == "bolar, inventar"
-    w = [x for x in client.get("/api/en/words", headers=auth).json() if x["front"] == "came up with"][0]
-    assert w["back"] == "bolar, inventar"
+    assert client.get("/api/en/words", headers=auth).json() == []
     assert client.patch(f"/api/en/sentences/{sid}/expression", json={"a": 0, "b": 1, "meaning": "x"}, headers=auth).status_code == 404
     assert client.patch(f"/api/en/sentences/{sid}/expression", json={"a": 1, "b": 3, "meaning": " "}, headers=auth).status_code == 422
     client.delete(f"/api/en/texts/{tid}", headers=auth)
