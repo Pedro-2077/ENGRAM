@@ -1,5 +1,7 @@
 # Engram
 
+> Versão em inglês: [README.md](README.md)
+
 App de estudo (PWA). Primeira versão: **Fontes + Resumo + Flashcards com revisão espaçada**, nos temas Claro, Escuro (padrão) e Neon.
 
 - Frontend: React + Vite + TypeScript, instalável como app (PWA)
@@ -47,7 +49,3 @@ Para testar sem chave do Gemini, ponha `AI_PROVIDER=mock` no `.env`. O conteúdo
 
 - Backend: `cd backend`, ative o `.venv`, `uvicorn app.main:app --reload`. Testes: `pytest`.
 - Frontend: `cd frontend`, `npm run dev` (abre em http://localhost:5173 e usa o backend em :8000).
-
-## Ainda não existe nesta versão
-
-Inglês, Notas e Código. Estão desenhados no mockup e entram nas próximas etapas.

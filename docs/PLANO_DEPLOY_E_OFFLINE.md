@@ -18,7 +18,7 @@ Legenda: [ ] a fazer · [x] feito
    confiar nele (variável de ambiente), nunca por padrão.
 
 2. [x] **Confirmar o e-mail ao criar conta** (tem tela nova → mockup antes)
-   Motivo: no teste de 16/11 a conta estava com `pedro@gmail.com` (e-mail de outra pessoa) e o
+   Motivo: no teste de 16/11 a conta estava com o e-mail de outra pessoa e o
    "Esqueci a senha" mandou o link para um estranho. A conta só fica confirmada depois que a
    pessoa clica no link que chegou no e-mail dela. Pensar: o que a conta não confirmada pode
    fazer, reenviar o link, trocar o e-mail no Perfil também pedir confirmação.
