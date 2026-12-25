@@ -12,3 +12,6 @@ backend/.secret_key
 *.env
 .env.*
 !.env.example
+
+# notas internas de trabalho (ficam só no PC, não vão para o GitHub)
+CONTEXTO.md
