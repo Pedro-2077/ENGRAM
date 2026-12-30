@@ -31,10 +31,14 @@ MAX_SENT = 1500     # frases por texto
 MAX_LEN = 400       # tamanho máximo de uma frase
 
 # ---------- dividir o texto ----------
-PT_W = set("que não nao uma ele ela eles elas do da dos das para com em os você voce mas como foi estava era tinha seu sua são sao está esta isso esse essa muito mais quando porque pelo pela já também ao se me nos lhe dele dela então entao disse homem mulher mesmo onde".split())
+PT_W = set("que não nao uma ele ela eles elas do da dos das para com em os você voce mas como foi estava era tinha seu sua são sao está esta isso esse essa muito mais quando porque pelo pela já também ao se me nos lhe dele dela então entao disse homem mulher mesmo onde e o de no na nos nas um umas uns fez seus suas lhe numa num".split())
 EN_W = set("the and to of was he she you his her with how did not but had who is it that this in on for they them were are be have what when said would could there their an at from so my your will just him me we do does after before because about".split())
 ACC = re.compile(r"[ãõçáéíóúâêôàÃÕÇÁÉÍÓÚÂÊÔ]")
-JUNK = re.compile(r"©|\||^\s*\d+\s*$|^\s*texto (linha a linha|para treinamento)\s*:?\s*$|^\s*(page|página)\s*\d+", re.I)
+JUNK = re.compile(r"©|\||^\s*\d+\s*$|^\s*texto (linha a linha|para treinamento)(\s*\([^)]*\))?\s*:?\s*$|^\s*(page|página)\s*\d+"
+                  r"|^\s*(?=[A-Za-z0-9+/]*\d)[A-Za-z0-9+/]{12,}={0,2}\s*$", re.I)  # o último: marca d'água em base64 no pé da página
+# apostila com a mesma lição duas vezes: "linha a linha (sem notes)" e "(com notes)". A versão com notas repete as frases
+# e mistura explicações, então sai inteira (até o "Texto para treinamento" ou o fim).
+NOTES_SEC = re.compile(r"^[ \t]*texto linha a linha\s*\(\s*com notes?\s*\)[^\n]*\n.*?(?=^[ \t]*texto para treinamento|\Z)", re.I | re.M | re.S)
 
 
 def _lang(line: str) -> str | None:
@@ -240,6 +244,8 @@ def _plain_starts(raw: str, sents: list[str]) -> set[int]:
 def parse_marked(raw: str) -> tuple[list[tuple[str, str]], set[int]]:
     """Como parse(), e também os números das frases que começam um parágrafo (vazio quando o texto não tem como saber)."""
     raw = (raw or "").replace("\r", "").replace("\x00", "")
+    if re.search(r"texto linha a linha\s*\(\s*sem notes?\s*\)", raw, re.I):
+        raw = NOTES_SEC.sub("", raw)
     num = _numbered(raw)
     if num and _plausible(num):
         return num, set()
@@ -883,11 +889,38 @@ def text_create(body: TextIn, db: Session = Depends(get_db), user: User = Depend
 
 
 def _page_text(p) -> str:
-    """Modo "layout" mantém as quebras de linha (precisa delas para achar os pares inglês/português)."""
+    """Modo "layout" mantém as quebras de linha (precisa delas para achar os pares inglês/português).
+    Alguns PDFs guardam a página inteira dentro de um "form XObject", que o modo layout não abre:
+    aí lê cada um deles como se fosse uma página. Se ainda assim vier vazio, usa a leitura simples."""
     try:
-        return p.extract_text(extraction_mode="layout") or ""
+        t = p.extract_text(extraction_mode="layout") or ""
+        if t.strip():
+            return t
+        t = _xobject_text(p)
+        if t.strip():
+            return t
     except Exception:
-        return p.extract_text() or ""
+        pass
+    return p.extract_text() or ""
+
+
+def _xobject_text(p) -> str:
+    from pypdf import PageObject
+    from pypdf.generic import NameObject, StreamObject
+
+    out = []
+    xo = (p.get("/Resources") or {}).get("/XObject") or {}
+    for v in xo.values():
+        x = v.get_object()
+        if x.get("/Subtype") != "/Form":
+            continue
+        tmp = PageObject.create_blank_page(width=float(p.mediabox.width), height=float(p.mediabox.height))
+        s = StreamObject()
+        s.set_data(x.get_data())
+        tmp[NameObject("/Contents")] = s
+        tmp[NameObject("/Resources")] = x.get("/Resources") or p.get("/Resources")
+        out.append(tmp.extract_text(extraction_mode="layout") or "")
+    return "\n".join(out)
 
 
 @router.post("/parse-pdf")
