@@ -32,7 +32,7 @@ export function Ingles({ tab, col }: { tab: "textos" | "palavras" | "audios"; co
   const [renA, setRenA] = useState<EnAudio | null>(null);
   const [delA, setDelA] = useState<EnAudio | null>(null);
   const [ctab, setCtab] = useState<"t" | "a" | "b">("t");
-  useEffect(() => { setCtab("t"); }, [col]);
+  useEffect(() => { let t: "t" | "b" = "t"; try { if (sessionStorage.getItem("engram.ctab") === "b") t = "b"; sessionStorage.removeItem("engram.ctab"); } catch { /* sem armazenamento */ } setCtab(t); }, [col]);
   const [cols, setCols] = useState<EnCollection[] | null>(null);
   const [newCol, setNewCol] = useState(false);
   const [moveT, setMoveT] = useState<EnText | null>(null);

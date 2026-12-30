@@ -63,6 +63,7 @@ export function InglesRevisar({ tid, ids, fromHoje, col }: { tid?: number; ids?:
   const [finished, setFinished] = useState(false);
   const [cols, setCols] = useState<Map<number, ColInfo>>(new Map());
   const [stopped, setStopped] = useState(false);
+  const [nextC, setNextC] = useState<{ id: number; name: string; n: number } | null>(null); // revisando uma coleção: a próxima com frases para hoje
   const [between, setBetween] = useState<{ done: number | null; next: number | null } | null>(null); // terminou uma coleção: telinha "Próxima"
   const idxOf = useRef<Map<number, Q>>(new Map());
   const ordem = useRef<Ordem | null>(null);
@@ -88,6 +89,12 @@ export function InglesRevisar({ tid, ids, fromHoje, col }: { tid?: number; ids?:
       const o: Ordem | null = ts ? { colOf: new Map(ts.map((t) => [t.id, t.collection_id])), colRank: new Map([...ci].map(([id, c]) => [id, c.rank])),
         textRank: new Map(ts.map((t, i) => [t.id, (t.ord || 0) * 100000 + i])) } : null;
       ordem.current = col ? null : o; // dentro de uma coleção: só ela, sem a telinha "Próxima"
+      if (col && ts && cs) {
+        const colOf = new Map(ts.map((t) => [t.id, t.collection_id]));
+        const ci = cs.findIndex((c) => c.id === col);
+        const nx = cs.slice(ci + 1).map((c) => ({ id: c.id, name: c.name, n: r.items.filter((x) => colOf.get(x.text_id) === c.id).length })).find((c) => c.n > 0);
+        setNextC(nx || null);
+      }
       done(r.items.filter((x) => !inCol || inCol.has(x.text_id)).map((x) => ({ sid: x.sentence.id, tid: x.text_id, idx: x.sentence.idx })));
     }).catch((e) => setErr((e as Error).message));
   };
@@ -217,7 +224,11 @@ export function InglesRevisar({ tid, ids, fromHoje, col }: { tid?: number; ids?:
                 <p className="mu">{nextAt ? "A próxima frase volta " + whenLbl(nextAt) + "." : "Leia um texto e diga como foi cada frase: elas entram na revisão."}</p>
               </>
             )}
-            <button className="btn" onClick={back}>{backLbl}</button>
+            {nextC && <p className="mu" style={{ margin: 0 }}>Próxima coleção: <b>{nextC.name}</b> · {frases(nextC.n)} para hoje</p>}
+            <div className="row" style={{ justifyContent: "center", gap: 8, flexWrap: "wrap" }}>
+              <button className={nextC ? "btn2" : "btn"} onClick={back}>{backLbl}</button>
+              {nextC && <button className="btn" autoFocus onClick={() => go("/ingles/revisar/c/" + nextC.id)}>Continuar: {nextC.name}<Ico d={ARROW} s={16} /></button>}
+            </div>
           </div>
         </div>
       </div>

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as PEvt } from "react";
-import { api, EnBookS, EnText, EnWord } from "../api";
+import { api, EnBookS, EnCollection, EnText, EnWord } from "../api";
+import { go } from "../router";
+import { nextCol } from "./next";
 import { Ico, IC } from "../components";
 import { useLesson } from "./lesson";
 
@@ -45,6 +47,8 @@ function keep(k: string, v: string | number) { try { localStorage.setItem(k, Str
 export function Book({ cid, texts, say, onPatched }: { cid: number; texts: EnText[]; say: (m: string) => void; onPatched: (t: EnText) => void }) {
   const [chs, setChs] = useState<Chap[] | null>(null);
   const [err, setErr] = useState("");
+  const [nc, setNc] = useState<EnCollection | null>(null);
+  useEffect(() => { nextCol(cid).then(setNc).catch(() => {}); }, [cid]);
   const [start, setStart] = useState<{ ci: number; idx: number; mk: number } | null>(null);
   const [lay, setLay] = useState<string>(() => stored("engram.book.lay", "scroll", (v) => v === "scroll" || v === "pages"));
   const [fs, setFs] = useState<number>(() => stored("engram.book.fs", 21, (v) => Number(v) >= FS_MIN && Number(v) <= FS_MAX));
@@ -352,6 +356,7 @@ export function Book({ cid, texts, say, onPatched }: { cid: number; texts: EnTex
   const end = (
     <div className="lv-end">
       <span className="mono">FIM DO LIVRO</span>
+      {nc && <button type="button" className="btn" style={{ alignSelf: "center" }} onClick={() => { try { sessionStorage.setItem("engram.ctab", "b"); } catch { /* sem armazenamento */ } go("/ingles/colecao/" + nc.id); }}>Próxima coleção: {nc.name} ›</button>}
       {on && (items.length ? (
         <>
           <h3>Você consultou {items.length} {items.length === 1 ? "item" : "itens"}</h3>

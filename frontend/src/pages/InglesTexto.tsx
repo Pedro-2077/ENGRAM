@@ -10,6 +10,7 @@ import { mmss } from "../cards/CardMedia";
 import { cardsApi, NEW_CARD, RATE_LABELS, SCard } from "../en/cardsApi";
 import { ExSug, marksApi, NO_MARKS, SMarks, TrPref, trPref } from "../en/marksApi";
 import { TERM_COLORS } from "../en/MapSentence";
+import { Next, nextAfter } from "../en/next";
 
 const SPK = "M4 10v4h4l5 4V6L8 10z M16.5 9a4 4 0 0 1 0 6 M19 6.5a7.5 7.5 0 0 1 0 11";
 const BOOKM = "M6 3h12v18l-6-4-6 4z";
@@ -84,6 +85,7 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
   const [cards, setCards] = useState<Record<string, SCard>>({});
   const [srsOn, setSrsOn] = useState(false);
   const [sess, setSess] = useState<Record<number, number>>({});
+  const [nxt, setNxt] = useState<Next | null | undefined>(undefined);
   const [del, setDel] = useState(false);
   const [toast, setToast] = useState("");
   // marcas: negrito (roxo, sempre aparece) e expressões (verde-água, só com a tradução aberta)
@@ -105,11 +107,16 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
 
   const load = useCallback(() => {
     setErr("");
-    api.enText(id).then((r) => { setText(r.text); setSents(r.sentences); setI(rv ? 0 : r.text.pos); }).catch((e) => setErr(e.message || "Não deu para abrir o texto."));
+    setDone(false); setSess({}); setNxt(undefined);
+    // já tinha lido até o fim: recomeça do início em vez de abrir na última frase
+    api.enText(id).then((r) => { setText(r.text); setSents(r.sentences); setI(rv || r.text.pos >= r.sentences.length - 1 ? 0 : r.text.pos); }).catch((e) => setErr(e.message || "Não deu para abrir o texto."));
     marksApi.ofText(id).then(setMarks).catch(() => {});
     cardsApi.ofText(id).then((c) => { setCards(c); setSrsOn(true); }).catch(() => setSrsOn(false));
   }, [id]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (done && !rv && nxt === undefined) nextAfter(id).then(setNxt).catch(() => setNxt(null)); }, [done]); // eslint-disable-line
+  const goNext = nxt ? <button className="btn" autoFocus onClick={() => go("/ingles/texto/" + nxt.tid)}>{nxt.kind === "col" ? "Próxima coleção: " + nxt.col!.name : "Próximo texto"} ›</button> : null;
+  const nextLine = nxt ? <p className="mu" style={{ margin: 0 }}>{nxt.kind === "col" ? <>Coleção terminada. A seguir: <b>{nxt.col!.name}</b> · “{nxt.title}”</> : <>A seguir: “{nxt.title}”</>}</p> : nxt === null && text?.collection_id ? <p className="mu" style={{ margin: 0 }}>Este era o último texto. Tudo lido.</p> : null;
   useEffect(() => () => { stopSpeak(); window.clearTimeout(tRef.current); window.clearTimeout(saveRef.current); }, []);
   useEffect(() => { try { localStorage.setItem(RKEY, String(rate)); } catch { /* */ } }, [rate]);
 
@@ -424,9 +431,11 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
         <p className="mu">Você disse como foi {sessVals.length === 1 ? "1 frase" : sessVals.length + " frases"} de “{text.title}”.</p>
         <div className="en-sum">{cnt.map((c, r) => <div key={r} className={"r" + r}><b>{c}</b><span>{RATE_LABELS[r]}</span></div>)}</div>
         <p className="mu en-sumn">{cnt[0] ? `${cnt[0] === 1 ? "1 frase volta" : cnt[0] + " frases voltam"} daqui a 10 minutos; as outras, nos próximos dias.` : "As frases voltam nos próximos dias, as difíceis primeiro."}</p>
+        {nextLine}
         <div className="row" style={{ justifyContent: "center", gap: 8, flexWrap: "wrap" }}>
           {hard.length > 0 && <button className="btn2" onClick={() => go(`/ingles/revisar/${id}/${hard.join(",")}`)}>Revisar as difíceis agora · {hard.length}</button>}
-          <button className="btn" onClick={() => go(home)}>{text.collection_id ? "Voltar para a coleção" : "Voltar para Inglês"}</button>
+          <button className={goNext ? "btn2" : "btn"} onClick={() => go(home)}>{text.collection_id ? "Voltar para a coleção" : "Voltar para Inglês"}</button>
+          {goNext}
         </div>
       </div>
     );
@@ -436,9 +445,11 @@ export function InglesTexto({ id, rv }: { id: number; rv?: RevCtx }) {
         <span className="mono">FIM DO TEXTO</span>
         <h1>Muito bem</h1>
         <p className="mu">Você chegou ao fim de “{text.title}”. As palavras que guardou estão em Palavras.</p>
-        <div className="row" style={{ justifyContent: "center" }}>
+        {nextLine}
+        <div className="row" style={{ justifyContent: "center", gap: 8, flexWrap: "wrap" }}>
           <button className="btn2" onClick={() => moveTo(0)}>Ler de novo</button>
-          <button className="btn" onClick={() => go(home)}>{text.collection_id ? "Voltar para a coleção" : "Voltar para Inglês"}</button>
+          <button className={goNext ? "btn2" : "btn"} onClick={() => go(home)}>{text.collection_id ? "Voltar para a coleção" : "Voltar para Inglês"}</button>
+          {goNext}
         </div>
       </div>
     );
